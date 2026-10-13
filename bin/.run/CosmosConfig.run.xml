@@ -1,0 +1,25 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="CosmosConfig" type="Application" factoryName="Application">
+    <envs>
+      <env name="AZURE_AD_CLIENT_SECRET" value="oak8Q~Dghk2ODB8t47oiLWg1gidOa6Vxa37MlaYY" />
+      <env name="AZURE_AD_GROUP_ID" value="cbb3b12f-0c8b-449a-a4cf-63702d10b567" />
+      <env name="AZURE_AI_SEARCH_API_KEY" value="VEe9BNNEpvuKqJnEHjvDWg0tcWbQnPac1Vu7uWhyUVAzSeCEkFJG" />
+      <env name="AZURE_AI_SEARCH_INDEX_NAME" value="ncassurevectorsearch" />
+      <env name="AZURE_DEVOPS_WEBHOOK_URL" value="https://qaportalbackends.azurewebsites.net/api/webhooks/azure-devops/events?secret=qaportal-webhook-secret-123" />
+      <env name="AZURE_OPENAI_API_KEY" value="t7sJZjVgy7qejuOPF5deWwrQngU8PseEre2fJfHLqIqMlgnbfl9RJQQJ99CEACHYHv6XJ3w3AAAAACOGdQp2" />
+      <env name="AZURE_OPENAI_CHAT_DEPLOYMENT" value="gpt-5.4" />
+      <env name="AZURE_OPENAI_EMBED_DEPLOYMENT" value="text-embedding-3-large" />
+      <env name="AZURE_OPENAI_ENDPOINT" value="https://qaportallatest-res.cognitiveservices.azure.com/" />
+      <env name="COSMOS_DB_KEY" value="C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==" />
+      <env name="PINECONE_API_KEY" value="pcsk_RtC6X_HQCouDMeWh344Tq3RJpznwmRXtsmmmVZtj5wVTXcu95uecRKMeHd74RhXuTvBfp" />
+      <env name="PINECONE_INDEX_NAME" value="qaportal" />
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="com.nathcorp.QAPortal.QaPortalApplication" />
+    <module name="QAPortal" />
+    <option name="PROGRAM_PARAMETERS" value="-Djavax.net.ssl.trustStoreType=Windows-ROOT" />
+    <option name="VM_PARAMETERS" value="-Djavax.net.ssl.trustStoreType=Windows-ROOT" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
