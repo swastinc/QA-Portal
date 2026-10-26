@@ -9,7 +9,7 @@ import { fetchBugStats } from "../api/fetchBugs";
 import { fetchIssues } from "../api/fetchIssues";
 import { fetchBugSeverity } from "../api/fetchBugSeverity";
 import { fetchConfidenceScore } from "../api/fetchConfidenceScore";
-import { getAdoTokenAsync, getBackendApiTokenAsync } from "../config/msalConfig";
+import { requireSession } from "../config/authSession";
 import { useSelector } from "react-redux";
 import { isUnauthorizedError } from "../config/unauthorizedSession";
 
@@ -469,7 +469,7 @@ export default function QAEngineer({
     (async () => {
       try {
         setConfidenceLoading(true);
-        const token = await getBackendApiTokenAsync();
+        const token = await requireSession();
 
         if (!token) {
           if (alive) setConfidenceScore(null);
@@ -477,7 +477,6 @@ export default function QAEngineer({
         }
 
         const score = await fetchConfidenceScore({
-          authToken: `Bearer ${token}`,
           organization: ORGANIZATION,
           project: projectName,
           tag: confidenceTag,
@@ -613,8 +612,7 @@ export default function QAEngineer({
         }
 
         setErr("");
-        console.log("app..", `${projectName}${build || ""}${version}`);
-
+ 
         const dashData = await fetchDashboardMetrics({
           organization: ORGANIZATION,
           project: projectName,
@@ -630,26 +628,20 @@ export default function QAEngineer({
         });
 
         setDashWorkItems(dashWorkItems);
-        console.log("dashWorkItems..", dashWorkItems);
-
+ 
         setDashboardMetricsForPdf(dashData);
         const bugFallbackCounts = buildBugCountsFromMetrics(dashData);
         const issueFallbackCounts = buildIssueCountsFromMetrics(dashData);
         const mapped = mapMetricsToAdoData(dashData);
         setAdoData(mapped);
-
-        console.log("dashData..", dashData);
-        console.log("mapped..", mapped);
+ 
         setBugsForPdf(bugFallbackCounts);
         setIssueForPdf(issueFallbackCounts);
         setTasksForPdf(buildTaskCountsFromMetrics(dashData));
 
-        const id = buildRecordId(projectName, build, version);
-        console.log(id);
-        console.log("ado...", adoData);
-        console.log("adoData updated:", adoData);
+        const id = buildRecordId(projectName, build, version); 
 
-        const backendToken = await getBackendApiTokenAsync();
+        const backendToken = await requireSession();
 
         const bugStats = await fetchBugStats(
           undefined,
@@ -665,10 +657,8 @@ export default function QAEngineer({
         const safeStats = Array.isArray(bugStats) ? bugStats : [];
         const bugsByTitle = buildByTitleFromBugStats(safeStats);
 
-        console.log("from qa bugs title....", bugsByTitle);
-        setBugsForPdf(hasPositiveCounts(bugsByTitle) ? bugsByTitle : bugFallbackCounts);
-        console.log("qa bugs pdf..", bugsForPdf);
-
+         setBugsForPdf(hasPositiveCounts(bugsByTitle) ? bugsByTitle : bugFallbackCounts);
+ 
         let issueResponse = null;
 
         try {
@@ -692,9 +682,7 @@ export default function QAEngineer({
 
           const issuesByTitle = buildByTitleFromIssues(issueResponse, fallbackIssueCounts);
 
-          console.log("QA Issues API response:", issueResponse);
-          console.log("QA Issues by title for PDF:", issuesByTitle);
-
+          
           setIssueForPdf(hasPositiveCounts(issuesByTitle) ? issuesByTitle : issueFallbackCounts);
         } catch (issueError) {
           console.warn("Issues API failed:", issueError);
@@ -704,14 +692,13 @@ export default function QAEngineer({
             Closed: Number(dashData?.issues?.closed ?? 0),
           };
 
-          console.log("Using fallback issue counts for PDF:", fallbackIssueCounts);
-          setIssueForPdf(hasPositiveCounts(fallbackIssueCounts) ? fallbackIssueCounts : issueFallbackCounts);
+           setIssueForPdf(hasPositiveCounts(fallbackIssueCounts) ? fallbackIssueCounts : issueFallbackCounts);
         }
 
         let severityRes = null;
         try {
           severityRes = await fetchBugSeverity({
-            authToken: backendToken,
+            sessionStatus: backendToken,
             organization: ORGANIZATION,
             project: projectName,
             tagName: build || "",
@@ -719,10 +706,8 @@ export default function QAEngineer({
             signal: controller.signal,
           });
 
-          console.log("qa sev res", severityRes);
-          setSeverityForPdf(normalizeSeverityCounts(severityRes));
-          console.log("qa sev pdf..", severityForPdf);
-        } catch (e) {
+           setSeverityForPdf(normalizeSeverityCounts(severityRes));
+         } catch (e) {
           console.warn("Severity API failed:", e);
         }
 
@@ -767,8 +752,7 @@ export default function QAEngineer({
           isCompletedBuildStatus(selectedStatus) ? selectedStatus : fetchedStatus || selectedStatus
         );
 
-        console.log("prep", preparedBy);
-      } catch (e) {
+       } catch (e) {
         console.error("Failed to load QA approvers:", e);
       } finally {
         if (alive) setLoadingApprovers(false);

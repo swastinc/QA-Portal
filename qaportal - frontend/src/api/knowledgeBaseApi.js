@@ -1,20 +1,12 @@
-// src/api/knowledgeBaseApi.js
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+// src/api/knowledgeBaseApi.js
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin;
 const ENDPOINT = "/api/knowledge-base";
 
-async function request(path, { signal, token, authToken, ...init } = {}, retried = false) {
+async function request(path, { signal, ...init } = {}) {
   const url = `${BASE_URL}${path}`;
-  const backendToken = await resolveBackendApiToken(
-    token || authToken,
-    "knowledge-base"
-  );
 
   const res = await fetch(url, {
     ...init,
@@ -22,7 +14,6 @@ async function request(path, { signal, token, authToken, ...init } = {}, retried
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendToken}`,
       ...(init.body ? { "Content-Type": "application/json" } : {}),
       ...(init.headers || {}),
     },
@@ -31,12 +22,6 @@ async function request(path, { signal, token, authToken, ...init } = {}, retried
   const text = await res.text().catch(() => "");
 
   if (res.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(path, { signal, token: freshToken, ...init }, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(
       text || "Unauthorized. Please sign in again.",
@@ -45,11 +30,7 @@ async function request(path, { signal, token, authToken, ...init } = {}, retried
   }
 
   if (!res.ok) {
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(path, { signal, token: freshToken, ...init }, true);
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
 
       throw createUnauthorizedSessionError(
         text || "Unauthorized. Please sign in again.",

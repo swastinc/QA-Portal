@@ -1,11 +1,7 @@
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin;
 const ENDPOINT = "/api/confidence/calculate";
 
 async function readErrorBody(response) {
@@ -17,16 +13,7 @@ async function readErrorBody(response) {
   }
 }
 
-export async function fetchConfidenceScore({
-  apiBase = `${BASE_URL}${ENDPOINT}`,
-  token,
-  authToken,
-  organization,
-  project,
-  tag = "",
-  buildName = "",
-  signal,
-}) {
+export async function fetchConfidenceScore({ apiBase = `${BASE_URL}${ENDPOINT}`, organization, project, tag = "", buildName = "", signal }) {
   if (!organization || !project) {
     throw new Error("Organization and project are required.");
   }
@@ -44,25 +31,18 @@ export async function fetchConfidenceScore({
     params.append("buildName", String(buildName).trim());
   }
 
-  async function requestWithToken(activeToken, retried = false) {
+  async function requestWithSession() {
     const response = await fetch(`${apiBase}?${params.toString()}`, {
       method: "GET",
       credentials: "include",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${activeToken}`,
       },
       signal,
     });
 
     if (response.status === 401) {
       const errorText = await readErrorBody(response);
-      if (!retried) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return requestWithToken(freshToken, true);
-        }
-      }
 
       throw createUnauthorizedSessionError(errorText, "confidence");
     }
@@ -76,11 +56,7 @@ export async function fetchConfidenceScore({
 
     if (!response.ok) {
       const errorText = await readErrorBody(response);
-      if (!retried && isUnauthorizedPayloadMessage(errorText)) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return requestWithToken(freshToken, true);
-        }
+      if (isUnauthorizedPayloadMessage(errorText)) {
 
         throw createUnauthorizedSessionError(errorText, "confidence");
       }
@@ -95,11 +71,7 @@ export async function fetchConfidenceScore({
     return response.json();
   }
 
-  const backendToken = await resolveBackendApiToken(
-    token || authToken,
-    "confidence"
-  );
-  const payload = await requestWithToken(backendToken);
+  const payload = await requestWithSession();
   const score = Number(payload?.confidenceScore);
 
   if (!Number.isFinite(score)) {

@@ -5,7 +5,11 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -13,6 +17,22 @@ import org.springframework.context.annotation.Profile;
 @Configuration
 @Profile("!test")
 public class AiConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(AiConfig.class);
+
+    @Bean
+    public ApplicationRunner logOpenAiDeployment(
+            @Value("${spring.ai.openai.base-url}") String endpoint,
+            @Value("${spring.ai.openai.chat.microsoft-deployment-name}") String chatDeployment,
+            @Value("${spring.ai.openai.embedding.microsoft-deployment-name}") String embeddingDeployment
+    ) {
+        return args -> log.info(
+                "Azure OpenAI configuration: endpoint={}, chatDeployment={}, embeddingDeployment={}",
+                endpoint,
+                chatDeployment,
+                embeddingDeployment
+        );
+    }
 
     @Bean
     public ChatMemory chatMemory() {

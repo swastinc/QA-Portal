@@ -20,13 +20,7 @@ import java.util.List;
 @Service
 public class TeamsMessageService {
 
-    private final GraphServiceClient graphClient;
-
-    public TeamsMessageService(GraphServiceClient graphClient) {
-        this.graphClient = graphClient;
-    }
-
-    public ChatMessage sendMessageToChannel(String teamId, String channelId, String message) {
+    public ChatMessage sendMessageToChannel(GraphServiceClient graphClient, String teamId, String channelId, String message) {
         ChatMessage chatMessage = new ChatMessage();
 
         ItemBody body = new ItemBody();
@@ -45,7 +39,7 @@ public class TeamsMessageService {
     }
 
     // Delegated-safe: returns ONLY teams the signed-in user has joined + their channels
-    public List<TeamWithChannelsResponse> getAllTeamsWithChannels() {
+    public List<TeamWithChannelsResponse> getAllTeamsWithChannels(GraphServiceClient graphClient) {
         List<TeamWithChannelsResponse> result = new ArrayList<>();
 
         TeamCollectionResponse teamsPage = graphClient

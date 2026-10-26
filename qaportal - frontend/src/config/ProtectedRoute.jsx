@@ -1,7 +1,8 @@
 // src/config/ProtectedRoute.jsx
 import React, { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { validateSessionOrLogout } from "./msalConfig";
+import { initializeSession } from "./authSession";
+import { IdleLogoutHandler } from "./logoutSession";
 
 export default function ProtectedRoute({ children }) {
   const [checking, setChecking] = useState(true);
@@ -12,17 +13,13 @@ export default function ProtectedRoute({ children }) {
 
     async function checkSession() {
       try {
-        const isValid = await validateSessionOrLogout({
-          redirect: false,
-        });
+        const hasAccount = !!await initializeSession();
 
         if (!cancelled) {
-          setAllowed(isValid);
+          setAllowed(hasAccount);
           setChecking(false);
         }
-      } catch (error) {
-        console.error("[ProtectedRoute] session validation failed:", error);
-
+      } catch {
         if (!cancelled) {
           setAllowed(false);
           setChecking(false);
@@ -46,8 +43,8 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!allowed) {
-    return <Navigate to="/login?reason=session_expired" replace />;
+    return <Navigate to="/login?reason=no_session" replace />;
   }
 
-  return children;
+  return <><IdleLogoutHandler />{children}</>;
 }

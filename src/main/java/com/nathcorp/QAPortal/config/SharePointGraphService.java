@@ -1,6 +1,6 @@
 package com.nathcorp.QAPortal.config;
 
-import com.nathcorp.QAPortal.components.UserTokenStore;
+import com.nathcorp.QAPortal.service.OboTokenService;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -12,13 +12,15 @@ import java.util.Base64;
 public class SharePointGraphService {
 
     private final RestTemplate restTemplate;
-    private final UserTokenStore tokenStore;
+    private final OboTokenService tokenService;
+    private final BffCurrentUser currentUser;
 
     private static final String GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 
-    public SharePointGraphService(RestTemplate restTemplate, UserTokenStore tokenStore) {
+    public SharePointGraphService(RestTemplate restTemplate, OboTokenService tokenService, BffCurrentUser currentUser) {
         this.restTemplate = restTemplate;
-        this.tokenStore = tokenStore;
+        this.tokenService = tokenService;
+        this.currentUser = currentUser;
     }
 
     /** 1) sharing link -> driveItem metadata (driveId + itemId) */
@@ -85,11 +87,7 @@ public class SharePointGraphService {
     }
 
     private String requireGraphToken() {
-        String token = tokenStore.getGraphToken();
-        if (token == null || token.isBlank()) {
-            throw new RuntimeException("Graph token missing in UserTokenStore. Please login/refresh Graph token.");
-        }
-        return token.trim();
+        return tokenService.getGraphAccessToken(currentUser.serverAuthorization());
     }
 
     // ===== DTOs (match Graph response) =====

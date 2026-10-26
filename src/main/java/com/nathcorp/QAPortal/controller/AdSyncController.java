@@ -2,6 +2,7 @@ package com.nathcorp.QAPortal.controller;
 
 import com.nathcorp.QAPortal.dto.AdSyncResponse;
 import com.nathcorp.QAPortal.service.AdSyncService;
+import com.nathcorp.QAPortal.service.OboTokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -15,20 +16,20 @@ import org.springframework.http.HttpStatus;
 public class AdSyncController {
 
     private final AdSyncService adSyncService;
+    private final OboTokenService tokenService;
 
     @Value("${azure.ad.group-id}")
     private String groupId;
 
-    public AdSyncController(AdSyncService adSyncService) {
+    public AdSyncController(AdSyncService adSyncService, OboTokenService tokenService) {
         this.adSyncService = adSyncService;
+        this.tokenService = tokenService;
     }
 
     @PostMapping("/sync-group-users")
     public ResponseEntity<AdSyncResponse> syncGroupUsers(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false)
-            String authorizationHeader,
-            @RequestHeader(value = "X-Graph-Access-Token", required = false)
-            String graphAccessToken
+            String authorizationHeader
 
     ) {
 
@@ -40,12 +41,7 @@ public class AdSyncController {
             );
         }
 
-        if (!StringUtils.hasText(graphAccessToken)) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Microsoft Graph access token is missing. Pass it in X-Graph-Access-Token header."
-            );
-        }
+        String graphAccessToken = tokenService.getGraphAccessToken(authorizationHeader);
 
         AdSyncResponse response =
                 adSyncService.syncUsersFromAdGroup(

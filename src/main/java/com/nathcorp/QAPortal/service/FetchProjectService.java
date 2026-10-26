@@ -1,5 +1,6 @@
 package com.nathcorp.QAPortal.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nathcorp.QAPortal.dto.ProjectsResponse;
@@ -444,20 +445,18 @@ public class FetchProjectService {
             HttpEntity<Void> request =
                     new HttpEntity<>(headers);
 
-            ResponseEntity<JsonNode> response =
+            ResponseEntity<String> response =
                     http.exchange(
                             subscriptionsUrl,
                             HttpMethod.GET,
                             request,
-                            JsonNode.class
+                            String.class
                     );
 
-            JsonNode body =
-                    response.getBody();
-
-            return body != null
-                    ? body
-                    : objectMapper.createObjectNode();
+            return parseAdoJson(
+                    response.getBody(),
+                    "retrieve Azure DevOps webhook subscriptions"
+            );
 
         } catch (HttpStatusCodeException exception) {
             throw mapAzureDevOpsException(
@@ -615,23 +614,22 @@ public class FetchProjectService {
                             headers
                     );
 
-            ResponseEntity<JsonNode> response =
+            ResponseEntity<String> response =
                     http.exchange(
                             subscriptionsUrl,
                             HttpMethod.POST,
                             request,
-                            JsonNode.class
+                            String.class
                     );
 
             JsonNode responseBody =
-                    response.getBody();
+                    parseAdoJson(
+                            response.getBody(),
+                            "create webhook for project " + projectName
+                    );
 
             String subscriptionId =
-                    responseBody != null
-                            ? responseBody
-                            .path("id")
-                            .asText("")
-                            : "";
+                    responseBody.path("id").asText("");
 
             log.info(
                     "Webhook created successfully: "
@@ -666,6 +664,23 @@ public class FetchProjectService {
                     exception,
                     "create webhook for project "
                             + projectName
+            );
+        }
+    }
+
+    private JsonNode parseAdoJson(String body, String operation) {
+        if (body == null || body.isBlank()) {
+            return objectMapper.createObjectNode();
+        }
+
+        try {
+            return objectMapper.readTree(body);
+        } catch (JsonProcessingException exception) {
+            log.error("Invalid Azure DevOps JSON while attempting to {}", operation, exception);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Azure DevOps returned invalid JSON while attempting to " + operation + ".",
+                    exception
             );
         }
     }

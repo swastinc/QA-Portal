@@ -1,29 +1,13 @@
+
 // api/users.js - backend user helpers
 
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  normalizeBackendToken,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = window.location.origin;
 const API_BASE = `${BASE_URL}/api/users`;
 
-let manualAuthToken = null;
-
-export function setAuthToken(token) {
-  manualAuthToken = token || null;
-}
-
 function stripHelperOptions(opts = {}) {
-  const {
-    base,
-    token,
-    authToken,
-    ...requestOptions
-  } = opts;
+  const { base: _base, ...requestOptions } = opts;
 
   return requestOptions;
 }
@@ -47,18 +31,13 @@ async function parseResponse(res) {
   return text;
 }
 
-async function apiRequest(path, init = {}, opts = {}, retried = false) {
-  const token = await resolveBackendApiToken(
-    opts.token || opts.authToken || manualAuthToken,
-    "users"
-  );
+async function apiRequest(path, init = {}, opts = {}) {
 
   const headers = {
     Accept: "application/json",
     ...(init.body && !(init.body instanceof FormData)
       ? { "Content-Type": "application/json" }
       : {}),
-    Authorization: `Bearer ${token}`,
     ...(init.headers || {}),
   };
 
@@ -75,20 +54,6 @@ async function apiRequest(path, init = {}, opts = {}, retried = false) {
   const payload = await parseResponse(res);
 
   if (res.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return apiRequest(
-          path,
-          init,
-          {
-            ...opts,
-            token: freshToken,
-          },
-          true
-        );
-      }
-    }
 
     const message =
       payload?.message ||
@@ -105,19 +70,7 @@ async function apiRequest(path, init = {}, opts = {}, retried = false) {
       (typeof payload === "string" ? payload : "") ||
       `HTTP ${res.status}`;
 
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return apiRequest(
-          path,
-          init,
-          {
-            ...opts,
-            token: freshToken,
-          },
-          true
-        );
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
 
       throw createUnauthorizedSessionError(message, "users");
     }
@@ -138,9 +91,7 @@ export async function getUserByEmail(email, opts = {}) {
   }
 
   return apiRequest(
-    `/${encodeURIComponent(e)}`,
-    { method: "GET", ...stripHelperOptions(opts) },
-    opts
+    `/${encodeURIComponent(e)}`, { method: "GET", ...stripHelperOptions(opts) }, opts
   );
 }
 
@@ -157,8 +108,7 @@ export async function registerUser(email, name, opts = {}) {
   }
 
   return apiRequest(
-    "",
-    {
+    "", {
       method: "POST",
       body: JSON.stringify({
         email: e,
@@ -167,8 +117,7 @@ export async function registerUser(email, name, opts = {}) {
         department: "DEFAULT",
       }),
       ...stripHelperOptions(opts),
-    },
-    opts
+    }, opts
   );
 }
 
@@ -201,31 +150,25 @@ export async function updateUserRole(email, role, opts = {}) {
   }
 
   return apiRequest(
-    "/role",
-    {
+    "/role", {
       method: "PUT",
       body: JSON.stringify({
         email: e,
         role: r,
       }),
       ...stripHelperOptions(opts),
-    },
-    opts
+    }, opts
   );
 }
 
 export async function markBuildApprovalsSeen(opts = {}) {
   return apiRequest(
-    "/notifications/build-approvals/mark-seen",
-    { method: "POST", ...stripHelperOptions(opts) },
-    opts
+    "/notifications/build-approvals/mark-seen", { method: "POST", ...stripHelperOptions(opts) }, opts
   );
 }
 export async function fetchBuildApprovalUnreadCount(opts = {}) {
   const payload = await apiRequest(
-    "/notifications/build-approvals/unread-count",
-    { method: "GET", ...stripHelperOptions(opts) },
-    opts
+    "/notifications/build-approvals/unread-count", { method: "GET", ...stripHelperOptions(opts) }, opts
   );
 
   return Number(payload?.count || 0);
@@ -233,16 +176,12 @@ export async function fetchBuildApprovalUnreadCount(opts = {}) {
 
 export async function markSignoffApprovalsSeen(opts = {}) {
   return apiRequest(
-    "/notifications/signoff-approvals/mark-seen",
-    { method: "POST", ...stripHelperOptions(opts) },
-    opts
+    "/notifications/signoff-approvals/mark-seen", { method: "POST", ...stripHelperOptions(opts) }, opts
   );
 }
 export async function fetchSignoffApprovalUnreadCount(opts = {}) {
   const payload = await apiRequest(
-    "/notifications/signoff-approvals/unread-count",
-    { method: "GET", ...stripHelperOptions(opts) },
-    opts
+    "/notifications/signoff-approvals/unread-count", { method: "GET", ...stripHelperOptions(opts) }, opts
   );
 
   return Number(payload?.count || 0);

@@ -81,7 +81,7 @@ public class FetchTaskDetailsService {
             String buildName
     ) {
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{org}/{project}/_apis/wit/wiql")
+                .fromUriString("https://dev.azure.com/{org}/{project}/_apis/wit/wiql")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()
@@ -157,7 +157,7 @@ public class FetchTaskDetailsService {
             List<Integer> workItemIds
     ) {
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{org}/{project}/_apis/wit/workitemsbatch")
+                .fromUriString("https://dev.azure.com/{org}/{project}/_apis/wit/workitemsbatch")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()

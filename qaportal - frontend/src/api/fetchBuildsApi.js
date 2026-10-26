@@ -1,11 +1,6 @@
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
 
-const BASE = import.meta.env.VITE_API_BASE_URL;
+const BASE = window.location.origin;
 const ENDPOINT = "/api/builds";
 
 function buildQuery(params = {}) {
@@ -29,16 +24,11 @@ function buildQuery(params = {}) {
   return str ? `?${str}` : "";
 }
 
-async function buildAuthHeaders(headers = {}, token) {
+async function buildAuthHeaders(headers = {}) {
   const finalHeaders = {
     Accept: "application/json",
     ...headers,
   };
-
-  if (!finalHeaders.Authorization) {
-    const backendToken = await resolveBackendApiToken(token, "builds");
-    finalHeaders.Authorization = `Bearer ${backendToken}`;
-  }
 
   return finalHeaders;
 }
@@ -71,12 +61,7 @@ function withAbortSignal(promise, signal) {
 }
 
 function stripHelperOptions(opts = {}) {
-  const {
-    base,
-    token,
-    authToken,
-    ...requestOptions
-  } = opts;
+  const { base: _base, ...requestOptions } = opts;
 
   return requestOptions;
 }
@@ -100,9 +85,9 @@ async function readResponseBody(response) {
   return text;
 }
 
-async function fetchWithBackendAuth(url, init = {}, token, retried = false) {
+async function fetchWithBackendAuth(url, init = {}) {
   const signal = init.signal;
-  const headers = await withAbortSignal(buildAuthHeaders(init.headers, token), signal);
+  const headers = await withAbortSignal(buildAuthHeaders(init.headers), signal);
 
   throwIfAborted(signal);
 
@@ -116,12 +101,6 @@ async function fetchWithBackendAuth(url, init = {}, token, retried = false) {
 
   if (!response.ok) {
     if (response.status === 401) {
-      if (!retried) {
-        const freshToken = await withAbortSignal(getFreshBackendApiToken(), signal);
-        if (freshToken) {
-          return fetchWithBackendAuth(url, init, freshToken, true);
-        }
-      }
 
       const message =
         payload?.message ||
@@ -137,11 +116,8 @@ async function fetchWithBackendAuth(url, init = {}, token, retried = false) {
       (typeof payload === "string" ? payload : "") ||
       `HTTP ${response.status}`;
 
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await withAbortSignal(getFreshBackendApiToken(), signal);
-      if (freshToken) {
-        return fetchWithBackendAuth(url, init, freshToken, true);
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
+
       throw createUnauthorizedSessionError(message, "builds");
     }
 
@@ -158,7 +134,6 @@ export async function assignQaEngineer(projectId, qaAssignee, opts = {}) {
   if (!qaAssignee) throw new Error("qaAssignee is required");
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
 
   const url =
@@ -167,12 +142,10 @@ export async function assignQaEngineer(projectId, qaAssignee, opts = {}) {
     `&qaAssignee=${encodeURIComponent(qaAssignee)}`;
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       method: "PUT",
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
@@ -180,33 +153,27 @@ export async function getBuildById(id, opts = {}) {
   if (!id) throw new Error("id is required");
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url = `${base}${ENDPOINT}/getBuild?id=${encodeURIComponent(id)}`;
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       method: "GET",
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
 export async function fetchBuildsApi(params = {}, opts = {}) {
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url = base + ENDPOINT + buildQuery(params);
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       method: "GET",
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
@@ -225,41 +192,34 @@ export async function fetchAllApprovedBuilds(devManagerEmail, opts = {}) {
   }
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url =
     `${base}${ENDPOINT}?isPendingApproval=false&devmanageremail=` +
     encodeURIComponent(String(devManagerEmail).trim());
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       method: "GET",
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
 export async function fetchAllFinalBuilds(opts = {}) {
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url = `${base}${ENDPOINT}/allFinalBuilds?isPendingApproval=false`;
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       method: "GET",
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
 export async function fetchFinalBuilds(projectName, opts = {}) {
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
 
   const url = `${base}${ENDPOINT}/getAllFinalBuilds?projectName=${encodeURIComponent(
@@ -267,12 +227,10 @@ export async function fetchFinalBuilds(projectName, opts = {}) {
   )}`;
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       method: "GET",
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
@@ -280,13 +238,11 @@ export async function updateBuild(projectId, buildDto, opts = {}) {
   if (!projectId) throw new Error("projectId is required");
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url = `${base}${ENDPOINT}/${encodeURIComponent(projectId)}`;
 
   return fetchWithBackendAuth(
-    url,
-    {
+    url, {
       ...requestOptions,
       method: "POST",
       headers: {
@@ -294,22 +250,18 @@ export async function updateBuild(projectId, buildDto, opts = {}) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(buildDto),
-    },
-    token
+    }
   );
 }
 
 export const getLatestBuilds = async (opts = {}) => {
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
 
   return fetchWithBackendAuth(
-    `${base}${ENDPOINT}/latest`,
-    {
+    `${base}${ENDPOINT}/latest`, {
       method: "GET",
       ...requestOptions,
-    },
-    token
+    }
   );
 };

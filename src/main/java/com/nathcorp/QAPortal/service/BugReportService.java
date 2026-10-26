@@ -68,7 +68,7 @@ public class BugReportService {
                         ")";
 
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://analytics.dev.azure.com/{organization}/{project}/_odata/v4.0-preview/WorkItems")
+                .fromUriString("https://analytics.dev.azure.com/{organization}/{project}/_odata/v4.0-preview/WorkItems")
                 .queryParam("$filter", filter)
                 .queryParam("$select", "WorkItemId,Title,State,CreatedDate,ResolvedDate")
                 .buildAndExpand(organization, project)

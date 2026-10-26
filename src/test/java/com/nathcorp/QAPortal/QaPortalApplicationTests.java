@@ -15,7 +15,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest(properties = {
@@ -36,46 +36,46 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 class QaPortalApplicationTests {
 
-	@MockBean(name = "chatClient")
+	@MockitoBean(name = "chatClient")
 	private ChatClient chatClient;
 
-	@MockBean(name = "bugClassifierClient")
+	@MockitoBean(name = "bugClassifierClient")
 	private ChatClient bugClassifierClient;
 
-	@MockBean
+	@MockitoBean
 	private EmbeddingModel embeddingModel;
 
-	@MockBean
+	@MockitoBean
 	private VectorStore vectorStore;
 
-	@MockBean
+	@MockitoBean
 	private ChatAgentService chatAgentService;
 
-	@MockBean
+	@MockitoBean
 	private FetchProjectService fetchProjectService;
 
-	@MockBean
+	@MockitoBean
 	private ActivityLogRepository activityLogRepository;
 
-	@MockBean
+	@MockitoBean
 	private BuildHistoryRepository buildHistoryRepository;
 
-	@MockBean
+	@MockitoBean
 	private CentralRepoRepository centralRepoRepository;
 
-	@MockBean
+	@MockitoBean
 	private KnowledgeBaseRepository knowledgeBaseRepository;
 
-	@MockBean
+	@MockitoBean
 	private NotificationRepository notificationRepository;
 
-	@MockBean
+	@MockitoBean
 	private SignoffRepository signoffRepository;
 
-	@MockBean
+	@MockitoBean
 	private TestingStatsRepository testingStatsRepository;
 
-	@MockBean
+	@MockitoBean
 	private UserRepository userRepository;
 
 	@Test

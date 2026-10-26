@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 @RequestMapping("/api/webhooks/azure-devops")
 public class AzureDevOpsWebhookController {
 
-    @Value("${qaportal.webhook.secret:qaportal-webhook-secret-123}")
+    @Value("${qaportal.webhook.secret:}")
     private String webhookSecret;
 
     private final AzureDevOpsWebhookEventPublisher eventPublisher;
@@ -35,14 +35,15 @@ public class AzureDevOpsWebhookController {
     ) {
 
         try {
-            if (secret == null || !webhookSecret.equals(secret)) {
+            if (secret == null || webhookSecret.isBlank() || !java.security.MessageDigest.isEqual(
+                    webhookSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    secret.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
 
                 return ResponseEntity
                         .status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of(
                                 "status", 401,
                                 "message", "Invalid webhook secret",
-                                "receivedSecret", secret != null ? secret : "null",
                                 "time", OffsetDateTime.now().toString()
                         ));
             }

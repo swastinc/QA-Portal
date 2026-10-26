@@ -464,19 +464,12 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
             isRead: false,
           };
 
-          console.log(
-            "Sending notification:",
-            payload
-          );
-
+         
           return createNotification(payload);
         })
       );
 
-      console.log(
-        "Notification Results:",
-        results
-      );
+       
 
       const unauthorizedFailure =
         results.some(
@@ -502,8 +495,7 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
           ? `Notified ${recipients.length} recipient${recipients.length > 1 ? "s" : ""}.`
           : `Notified ${succeeded}/${recipients.length} recipients.`;
 
-      console.log(summary);
-
+ 
       return summary;
 
     } catch (err) {

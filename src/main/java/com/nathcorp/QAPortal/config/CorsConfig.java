@@ -34,7 +34,6 @@ public class CorsConfig {
         config.setAllowedHeaders(List.of("*"));
 
         config.setExposedHeaders(List.of(
-                "Authorization",
                 "Content-Type",
                 "Cache-Control"
         ));

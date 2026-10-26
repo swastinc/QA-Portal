@@ -214,7 +214,7 @@ public class FetchBugDetailsService {
         }
 
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{org}/{project}/_apis/wit/workitems/$Bug")
+                .fromUriString("https://dev.azure.com/{org}/{project}/_apis/wit/workitems/$Bug")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()
@@ -267,7 +267,7 @@ public class FetchBugDetailsService {
                             : Integer.parseInt(String.valueOf(idObj));
 
             String uiUrl = UriComponentsBuilder
-                    .fromHttpUrl("https://dev.azure.com/{org}/{project}/_workitems/edit/{id}")
+                    .fromUriString("https://dev.azure.com/{org}/{project}/_workitems/edit/{id}")
                     .buildAndExpand(organization, project, id)
                     .encode()
                     .toUriString();
@@ -338,7 +338,7 @@ public class FetchBugDetailsService {
             String buildName
     ) {
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{org}/{project}/_apis/wit/wiql")
+                .fromUriString("https://dev.azure.com/{org}/{project}/_apis/wit/wiql")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()
@@ -409,7 +409,7 @@ public class FetchBugDetailsService {
             List<Integer> workItemIds
     ) {
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{org}/{project}/_apis/wit/workitemsbatch")
+                .fromUriString("https://dev.azure.com/{org}/{project}/_apis/wit/workitemsbatch")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()

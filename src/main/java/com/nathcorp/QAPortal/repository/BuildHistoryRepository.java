@@ -37,8 +37,13 @@ public interface BuildHistoryRepository extends CosmosRepository<BuildDto, Strin
     );
 
 
-    // BuildDto findByProjectId(String projectId);
-    Optional<BuildDto> findByProjectId(String projectId);
+    @Query("SELECT * FROM c WHERE c.id = @projectId")
+    List<BuildDto> findByProjectId(@Param("projectId") String projectId);
+
+    @Query("SELECT * FROM c WHERE " +
+            "CONCAT(c.projectName, ' ', c.builds, ' ', c.buildVersion) = @projectId " +
+            "OR CONCAT(c.projectName, c.builds, c.buildVersion) = @projectId")
+    List<BuildDto> findByGeneratedProjectId(@Param("projectId") String projectId);
     Optional<BuildDto> findByProjectName(String projectName);
 
     @Query("SELECT * FROM c WHERE c.isPendingApproval = @isPendingApproval AND c.projectName = @projectName")
@@ -70,7 +75,4 @@ public interface BuildHistoryRepository extends CosmosRepository<BuildDto, Strin
                                                  @Param("lastSeen") String lastSeen);
 
 
-//    @Query("SELECT * FROM c WHERE c.projectId  = @projectId")
-//    BuildDto findByProjectId(
-//            @Param("projectId ") String projectId));
 }

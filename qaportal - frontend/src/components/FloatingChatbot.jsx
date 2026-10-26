@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { getBackendApiTokenAsync } from "../config/msalConfig";
 
 function getAssistantDisplayText(raw) {
   if (raw == null) return "";
@@ -37,7 +36,7 @@ function getAssistantDisplayText(raw) {
 }
 
 export default function FloatingChatbot({ organization, project, role }) {
-  const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+  const API_BASE = window.location.origin || "";
 
   const [open, setOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -98,19 +97,6 @@ export default function FloatingChatbot({ organization, project, role }) {
     inputRef.current?.focus();
   };
 
-  const getAuthHeaders = async (extraHeaders = {}) => {
-    const token = await getBackendApiTokenAsync();
-
-    if (!token) {
-      throw new Error("Backend API token is not available");
-    }
-
-    return {
-      ...extraHeaders,
-      Authorization: `Bearer ${token}`,
-    };
-  };
-
   const uploadFile = async (file) => {
     if (!file) return;
 
@@ -131,7 +117,6 @@ export default function FloatingChatbot({ organization, project, role }) {
 
       const resp = await fetch(`${API_BASE}/api/chat/upload`, {
         method: "POST",
-        headers: await getAuthHeaders(),
         body: fd,
       });
 
@@ -243,9 +228,9 @@ export default function FloatingChatbot({ organization, project, role }) {
 
       const resp = await fetch(`${API_BASE}/api/chat`, {
         method: "POST",
-        headers: await getAuthHeaders({
+        headers: {
           "Content-Type": "application/json",
-        }),
+        },
         body: JSON.stringify({
           message: msg,
           sessionId,

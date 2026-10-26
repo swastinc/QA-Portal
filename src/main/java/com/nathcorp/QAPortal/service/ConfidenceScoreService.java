@@ -224,7 +224,7 @@ public class ConfidenceScoreService {
             String workItemType
     ) {
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{organization}/{project}/_apis/wit/wiql")
+                .fromUriString("https://dev.azure.com/{organization}/{project}/_apis/wit/wiql")
                 .queryParam("api-version", "7.1")
                 .queryParam("$top", "200") // Adjust top as necessary for your scale
                 .buildAndExpand(organization, project)
@@ -277,7 +277,7 @@ public class ConfidenceScoreService {
         if (itemIds == null || itemIds.isEmpty()) return List.of();
 
         URI uri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{organization}/{project}/_apis/wit/workitemsbatch")
+                .fromUriString("https://dev.azure.com/{organization}/{project}/_apis/wit/workitemsbatch")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()

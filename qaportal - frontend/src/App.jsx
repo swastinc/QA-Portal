@@ -3,7 +3,6 @@ import './App.css'
 import Header from './components/Header'
 import Login from './components/Login'
 import AzureDevOpsUpdateNotifier from './components/AzureDevOpsUpdateNotifier'
-// import { MsalProvider } from "@azure/msal-react";
 
 function App() {
   return (

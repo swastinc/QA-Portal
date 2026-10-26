@@ -13,12 +13,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { TrendingUp, Filter, Loader2 } from "lucide-react";
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "../api/backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "../api/backendAuth";
 /* --------------------------
    Helpers
 -------------------------- */
@@ -252,10 +247,7 @@ export default function AITrendsGraph({
   summary = null,
   title = "AI Trends",
   defaultTopFeatures = 10,
-  apiBaseUrl =
-  typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL
-    ? import.meta.env.VITE_API_BASE_URL
-    : "",
+  apiBaseUrl = window.location.origin,
   organization,
   project,
   buildName,
@@ -308,25 +300,19 @@ export default function AITrendsGraph({
         qs.set("buildName", buildName);
         if (tag) qs.set("tag", tag);
         const url = `${base}/api/bugs/ai-trends?${qs.toString()}`;
-        async function requestWithToken(activeToken, retried = false) {
+        async function requestWithSession() {
           const res = await fetch(url, {
             method: "GET",
             signal: controller.signal,
             credentials: "include",
             headers: {
               Accept: "application/json",
-              Authorization: `Bearer ${activeToken}`,
             },
           });
 
           if (res.status === 401) {
             const txt = await res.text().catch(() => "");
-            if (!retried) {
-              const freshToken = await getFreshBackendApiToken();
-              if (freshToken) {
-                return requestWithToken(freshToken, true);
-              }
-            }
+            
             throw createUnauthorizedSessionError(
               txt || "Unauthorized. Please sign in again.",
               "ai-trends"
@@ -335,11 +321,9 @@ export default function AITrendsGraph({
 
           if (!res.ok) {
             const txt = await res.text().catch(() => "");
-            if (!retried && isUnauthorizedPayloadMessage(txt)) {
-              const freshToken = await getFreshBackendApiToken();
-              if (freshToken) {
-                return requestWithToken(freshToken, true);
-              }
+            if (isUnauthorizedPayloadMessage(txt)) {
+              
+              
               throw createUnauthorizedSessionError(
                 txt || "Unauthorized. Please sign in again.",
                 "ai-trends"
@@ -354,8 +338,7 @@ export default function AITrendsGraph({
           return res.json();
         }
 
-        const token = await resolveBackendApiToken(null, "ai-trends");
-        const json = await requestWithToken(token);
+        const json = await requestWithSession();
 
         if (!active) return;
         setApiSummary(json);

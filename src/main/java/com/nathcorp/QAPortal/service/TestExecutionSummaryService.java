@@ -86,7 +86,7 @@ public class TestExecutionSummaryService {
 
         try {
             URI runsUri = UriComponentsBuilder
-                    .fromHttpUrl("https://dev.azure.com/{organization}/{project}/_apis/test/runs")
+                    .fromUriString("https://dev.azure.com/{organization}/{project}/_apis/test/runs")
                     .queryParam("api-version", "7.1")
                     .buildAndExpand(organization, project)
                     .encode()
@@ -212,7 +212,7 @@ public class TestExecutionSummaryService {
         int runId = run.get("id").asInt();
 
         URI resultsUri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{organization}/{project}/_apis/test/Runs/{runId}/results")
+                .fromUriString("https://dev.azure.com/{organization}/{project}/_apis/test/Runs/{runId}/results")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project, runId)
                 .encode()
@@ -321,7 +321,7 @@ public class TestExecutionSummaryService {
         }
 
         URI wiqlUri = UriComponentsBuilder
-                .fromHttpUrl("https://dev.azure.com/{organization}/{project}/_apis/wit/wiql")
+                .fromUriString("https://dev.azure.com/{organization}/{project}/_apis/wit/wiql")
                 .queryParam("api-version", "7.1")
                 .buildAndExpand(organization, project)
                 .encode()

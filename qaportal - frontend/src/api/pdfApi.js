@@ -1,19 +1,15 @@
-// src/api/dashboardApi.js
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+// src/api/dashboardApi.js
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin || "";
 const ENDPOINT = "/api/dashboard";
 
 async function readText(res) {
   return res.text().catch(() => "");
 }
 
-async function fetchWithRetry(url, opts, source, retried = false) {
+async function fetchWithRetry(url, opts, source) {
   const res = await fetch(url, {
     method: "GET",
     credentials: "include",
@@ -26,23 +22,7 @@ async function fetchWithRetry(url, opts, source, retried = false) {
 
   if (res.status === 401) {
     const text = await readText(res);
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return fetchWithRetry(
-          url,
-          {
-            ...opts,
-            headers: {
-              ...(opts.headers || {}),
-              Authorization: `Bearer ${freshToken}`,
-            },
-          },
-          source,
-          true
-        );
-      }
-    }
+
     throw createUnauthorizedSessionError(
       text || "Unauthorized. Please sign in again.",
       source
@@ -51,22 +31,8 @@ async function fetchWithRetry(url, opts, source, retried = false) {
 
   if (!res.ok) {
     const text = await readText(res);
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return fetchWithRetry(
-          url,
-          {
-            ...opts,
-            headers: {
-              ...(opts.headers || {}),
-              Authorization: `Bearer ${freshToken}`,
-            },
-          },
-          source,
-          true
-        );
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
+
       throw createUnauthorizedSessionError(text, source);
     }
     const error = new Error(text || `Request failed (${res.status})`);
@@ -102,22 +68,15 @@ export async function fetchDashboardMetrics(
 
   const qs = params.toString();
   const url = `${BASE_URL}${ENDPOINT}/metrics?${qs}`;
-  const { token, authToken, headers = {}, ...requestOptions } = opts;
-  const resolvedToken = await resolveBackendApiToken(
-    token || authToken,
-    "dashboard-metrics"
-  );
+  const { headers = {}, ...requestOptions } = opts;
 
   const res = await fetchWithRetry(
-    url,
-    {
+    url, {
       ...requestOptions,
       headers: {
         ...headers,
-        Authorization: `Bearer ${resolvedToken}`,
       },
-    },
-    "dashboard-metrics"
+    }, "dashboard-metrics"
   );
   return res.json();
 }
@@ -142,22 +101,15 @@ export async function fetchDashboardWorkitems(
     buildName: normalizedBuildName,
   }).toString();
   const url = `${BASE_URL}${ENDPOINT}/workitems?${qs}`;
-  const { token, authToken, headers = {}, ...requestOptions } = opts;
-  const resolvedToken = await resolveBackendApiToken(
-    token || authToken,
-    "dashboard-workitems"
-  );
+  const { headers = {}, ...requestOptions } = opts;
 
   const res = await fetchWithRetry(
-    url,
-    {
+    url, {
       ...requestOptions,
       headers: {
         ...headers,
-        Authorization: `Bearer ${resolvedToken}`,
       },
-    },
-    "dashboard-workitems"
+    }, "dashboard-workitems"
   );
   const data = await res.json();
   const items = Array.isArray(data?.value) ? data.value : [];

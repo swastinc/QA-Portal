@@ -1,15 +1,11 @@
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE = import.meta.env.VITE_API_BASE_URL;
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE = window.location.origin;
 const ENDPOINT = "/api/notifications";
 
 function stripHelperOptions(opts = {}) {
-  const { base, token, authToken, ...requestOptions } = opts;
+  const { base: _base, ...requestOptions } = opts;
   return requestOptions;
 }
 
@@ -32,14 +28,13 @@ async function parseResponse(response) {
   return text;
 }
 
-async function request(url, init = {}, token, retried = false) {
-  const backendToken = await resolveBackendApiToken(token, "notifications");
+async function request(url, init = {}) {
+
   const response = await fetch(url, {
     credentials: "include",
     ...init,
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendToken}`,
       ...(init.headers || {}),
     },
   });
@@ -52,22 +47,12 @@ async function request(url, init = {}, token, retried = false) {
     `HTTP ${response.status}`;
 
   if (response.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(url, init, freshToken, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(message, "notifications");
   }
 
   if (!response.ok) {
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(url, init, freshToken, true);
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
 
       throw createUnauthorizedSessionError(message, "notifications");
     }
@@ -82,13 +67,11 @@ async function request(url, init = {}, token, retried = false) {
 
 export async function createNotification(notification = {}, opts = {}) {
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url = `${base}${ENDPOINT}`;
 
   return request(
-    url,
-    {
+    url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -96,8 +79,7 @@ export async function createNotification(notification = {}, opts = {}) {
       },
       body: JSON.stringify(notification),
       ...requestOptions,
-    },
-    token
+    }
   );
 }
 
@@ -105,7 +87,6 @@ export async function fetchNotifications(userId, opts = {}) {
   if (!userId) throw new Error("userId is required");
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const candidates = [
     `${base}${ENDPOINT}/user/${encodeURIComponent(userId)}`,
@@ -118,12 +99,10 @@ export async function fetchNotifications(userId, opts = {}) {
   for (const url of candidates) {
     try {
       const payload = await request(
-        url,
-        {
+        url, {
           method: "GET",
           ...requestOptions,
-        },
-        token
+        }
       );
       return Array.isArray(payload) ? payload : [];
     } catch (err) {
@@ -141,7 +120,6 @@ export async function markNotificationRead(id, opts = {}) {
   if (!id) throw new Error("id is required");
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const candidates = [
     { method: "PATCH", url: `${base}${ENDPOINT}/${encodeURIComponent(id)}/read` },
@@ -154,12 +132,10 @@ export async function markNotificationRead(id, opts = {}) {
   for (const { method, url } of candidates) {
     try {
       return await request(
-        url,
-        {
+        url, {
           method,
           ...requestOptions,
-        },
-        token
+        }
       );
     } catch (err) {
       if (err?.status === 401) {
@@ -176,17 +152,14 @@ export async function deleteNotification(id, opts = {}) {
   if (!id) throw new Error("id is required");
 
   const base = opts.base || BASE;
-  const token = opts.token || opts.authToken;
   const requestOptions = stripHelperOptions(opts);
   const url = `${base}${ENDPOINT}/${encodeURIComponent(id)}`;
 
   await request(
-    url,
-    {
+    url, {
       method: "DELETE",
       ...requestOptions,
-    },
-    token
+    }
   );
 
   return true;

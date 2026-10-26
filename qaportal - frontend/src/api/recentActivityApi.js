@@ -1,12 +1,8 @@
-// src/api/recentActivityApi.js
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+// src/api/recentActivityApi.js
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin || "http://localhost:8080";
 const ENDPOINT = "/api/recent-activity";
 
 async function readErrorBody(response) {
@@ -19,20 +15,13 @@ async function readErrorBody(response) {
 }
 
 async function requestJson(
-  url,
-  { token, authToken, signal, headers = {}, ...init } = {},
-  retried = false
+  url, { signal, headers = {}, ...init } = {}
 ) {
-  const backendApiToken = await resolveBackendApiToken(
-    token || authToken,
-    "recent-activity"
-  );
 
   const response = await fetch(url, {
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendApiToken}`,
       ...headers,
     },
     signal,
@@ -41,16 +30,6 @@ async function requestJson(
 
   if (response.status === 401) {
     const text = await readErrorBody(response);
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return requestJson(
-          url,
-          { ...init, headers, signal, token: freshToken },
-          true
-        );
-      }
-    }
 
     throw createUnauthorizedSessionError(text, "recent-activity");
   }
@@ -64,15 +43,7 @@ async function requestJson(
 
   if (!response.ok) {
     const text = await readErrorBody(response);
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return requestJson(
-          url,
-          { ...init, headers, signal, token: freshToken },
-          true
-        );
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
 
       throw createUnauthorizedSessionError(text, "recent-activity");
     }
@@ -87,7 +58,7 @@ async function requestJson(
 
 export async function fetchRecentBugs({
   token,
-  authToken,
+  sessionStatus,
   organization,
   project,
   baseUrl = BASE_URL,
@@ -105,7 +76,7 @@ export async function fetchRecentBugs({
 
   return requestJson(url, {
     method: "GET",
-    token: token || authToken,
+    token: token || sessionStatus,
     signal,
   });
 }

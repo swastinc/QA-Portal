@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { clearClientSessionForFreshLogin } from "../config/msalConfig";
+import { clearClientSessionForFreshLogin } from "../config/authSession";
 
 export default function SessionExpiredDialog({
   open,

@@ -1,11 +1,7 @@
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin;
 const BUILD_API = `${BASE_URL}/api/builds`;
 
 function normalizeRole(role) {
@@ -36,14 +32,13 @@ async function readTextPayload(res) {
   }
 }
 
-async function getBuildText(url, token, source, retried = false) {
-  const backendToken = await resolveBackendApiToken(token, source);
+async function getBuildText(url, source) {
+
   const res = await fetch(url, {
     method: "GET",
     credentials: "include",
     headers: {
       Accept: "text/plain, application/json",
-      Authorization: `Bearer ${backendToken}`,
     },
   });
 
@@ -51,22 +46,12 @@ async function getBuildText(url, token, source, retried = false) {
   const message = text || `HTTP ${res.status}`;
 
   if (res.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return getBuildText(url, freshToken, source, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(message, source);
   }
 
   if (!res.ok) {
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return getBuildText(url, freshToken, source, true);
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
 
       throw createUnauthorizedSessionError(message, source);
     }
@@ -78,14 +63,13 @@ async function getBuildText(url, token, source, retried = false) {
 
   return text.trim();
 }
-async function postBuild(url, payload, token, retried = false) {
-  const backendToken = await resolveBackendApiToken(token, "release-build");
+async function postBuild(url, payload) {
+
   const res = await fetch(url, {
     method: "POST",
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
@@ -95,22 +79,12 @@ async function postBuild(url, payload, token, retried = false) {
   const message = data?.message || data?.error || `HTTP ${res.status}`;
 
   if (res.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return postBuild(url, payload, freshToken, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(message, "release-build");
   }
 
   if (!res.ok) {
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return postBuild(url, payload, freshToken, true);
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
 
       throw createUnauthorizedSessionError(message, "release-build");
     }
@@ -143,9 +117,9 @@ export async function releaseBuild(payload, opts = {}) {
   }
 
   const url = `${opts.api || BUILD_API}?userType=${encodeURIComponent(role)}`;
-  return postBuild(url, nextPayload, opts.token || opts.authToken);
+  return postBuild(url, nextPayload);
 }
-export async function fetchLatestReleasedVersion({ projectName, buildName, token, authToken } = {}) {
+export async function fetchLatestReleasedVersion({ projectName, buildName } = {}) {
   const normalizedProjectName = String(projectName || "").trim();
   const normalizedBuildName = String(buildName || "").trim();
 
@@ -158,5 +132,5 @@ export async function fetchLatestReleasedVersion({ projectName, buildName, token
   });
 
   const url = `${BUILD_API}/latest-released-version?${params.toString()}`;
-  return getBuildText(url, token || authToken, "latest-released-version");
+  return getBuildText(url, "latest-released-version");
 }

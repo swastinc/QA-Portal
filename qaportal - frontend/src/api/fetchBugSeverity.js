@@ -1,13 +1,9 @@
+
 // src/api/fetchBugSeverity.js
 
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = window.location.origin;
 const ENDPOINT = "/api/bugs/severity-count";
 
 async function readErrorBody(response) {
@@ -19,23 +15,10 @@ async function readErrorBody(response) {
   }
 }
 
-export async function fetchBugSeverity({
-  token,
-  authToken,
-  organization,
-  project,
-  tagName,
-  buildName,
-  signal,
-}) {
+export async function fetchBugSeverity({ organization, project, tagName, buildName, signal }) {
   if (!organization || !project || !tagName || !buildName) {
     throw new Error("organization, project, tagName, and buildName are required");
   }
-
-  const backendApiToken = await resolveBackendApiToken(
-    token || authToken,
-    "bug-severity"
-  );
 
   const qs = new URLSearchParams({
     organization,
@@ -47,25 +30,19 @@ export async function fetchBugSeverity({
   const url = `${BASE_URL}${ENDPOINT}?${qs}`;
 
   try {
-    async function requestWithToken(activeToken, retried = false) {
+    async function requestWithSession() {
       const response = await fetch(url, {
         method: "GET",
         credentials: "include",
         headers: {
           Accept: "application/json",
-          Authorization: `Bearer ${activeToken}`,
         },
         signal,
       });
 
       if (response.status === 401) {
         const errorText = await readErrorBody(response);
-        if (!retried) {
-          const freshToken = await getFreshBackendApiToken();
-          if (freshToken) {
-            return requestWithToken(freshToken, true);
-          }
-        }
+
         throw createUnauthorizedSessionError(errorText, "bug-severity");
       }
 
@@ -78,11 +55,8 @@ export async function fetchBugSeverity({
 
       if (!response.ok) {
         const errorText = await readErrorBody(response);
-        if (!retried && isUnauthorizedPayloadMessage(errorText)) {
-          const freshToken = await getFreshBackendApiToken();
-          if (freshToken) {
-            return requestWithToken(freshToken, true);
-          }
+        if (isUnauthorizedPayloadMessage(errorText)) {
+
           throw createUnauthorizedSessionError(errorText, "bug-severity");
         }
         const error = new Error(
@@ -95,7 +69,7 @@ export async function fetchBugSeverity({
       return response.json();
     }
 
-    return requestWithToken(backendApiToken);
+    return requestWithSession();
   } catch (err) {
     if (err.name === "AbortError") {
       return null;

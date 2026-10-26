@@ -1,13 +1,9 @@
+
 // src/api/fetchIssues.js
 
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = window.location.origin;
 const ISSUES_API_DEFAULT = `${BASE_URL}/api/issues`;
 
 async function readErrorBody(response) {
@@ -19,36 +15,19 @@ async function readErrorBody(response) {
   }
 }
 
-async function fetchJsonWithAuth(url, token, signal, retried = false) {
-  const backendApiToken = await resolveBackendApiToken(token, "issues");
+async function fetchJsonWithAuth(url, signal) {
 
   const response = await fetch(url.toString(), {
     method: "GET",
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendApiToken}`,
     },
     signal,
   });
 
-  console.log(
-    "[fetchJsonWithAuth] issue controller status:",
-    response.status,
-    "url:",
-    url.toString()
-  );
-
   if (response.status === 401) {
     const text = await readErrorBody(response);
-
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(text, "issues");
   }
@@ -63,12 +42,7 @@ async function fetchJsonWithAuth(url, token, signal, retried = false) {
   if (!response.ok) {
     const text = await readErrorBody(response);
 
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
 
       throw createUnauthorizedSessionError(text, "issues");
     }
@@ -136,9 +110,7 @@ export async function fetchActiveIssuesList(
     url.searchParams.set("buildName", safeBuildName);
   }
 
-  console.log("[fetchActiveIssuesList] final issue API url:", url.toString());
-
-  const data = await fetchJsonWithAuth(url, token, signal);
+  const data = await fetchJsonWithAuth(url, signal);
   const items = normalizeItems(data);
 
   const active = items.filter((item) => {
@@ -201,13 +173,8 @@ export async function fetchIssues(
     url.searchParams.set("tag", safeTagName);
   }
 
-  console.log("[Issue Pie] request URL:", url.toString());
-
-  const data = await fetchJsonWithAuth(url, token, signal);
+  const data = await fetchJsonWithAuth(url, signal);
   const items = normalizeItems(data);
-
-  console.log("[Issue Pie] raw API response:", data);
-  console.log("[Issue Pie] normalized items:", items);
 
   return data;
 }

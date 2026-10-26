@@ -6,10 +6,11 @@ import com.nathcorp.QAPortal.dto.Tag;
 import com.nathcorp.QAPortal.dto.BugFeatureSummaryResponse;
 import com.nathcorp.QAPortal.dto.BugFeatureSummaryResponse.FeatureCount;
 import com.nathcorp.QAPortal.dto.BugFeatureSummaryResponse.TopBug;
-import org.springframework.ai.azure.openai.AzureOpenAiChatOptions;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -53,12 +54,15 @@ public class BugFeatureAiService {
             """;
 
     private final ChatClient bugClassifierClient;
+    private final String chatDeployment;
 
     public BugFeatureAiService(
             @Qualifier("bugClassifierClient")
-            ChatClient bugClassifierClient
+            ChatClient bugClassifierClient,
+            @Value("${spring.ai.openai.chat.microsoft-deployment-name}") String chatDeployment
     ) {
         this.bugClassifierClient = bugClassifierClient;
+        this.chatDeployment = chatDeployment;
     }
 
     public BugFeatureSummaryResponse summarizeByFeature(List<BugItem> bugs) {
@@ -1148,25 +1152,24 @@ public class BugFeatureAiService {
         return response;
     }
 
+
     private String executeAiCall(
             String userPrompt,
             int maxCompletionTokens
     ) {
-
         return bugClassifierClient.prompt()
                 .system(ENGLISH_ONLY_SYSTEM_PROMPT)
                 .options(
-                        AzureOpenAiChatOptions.builder()
-                                .temperature(1.0)
-                                .maxCompletionTokens(
-                                        maxCompletionTokens
-                                )
-                                .build()
+                        OpenAiChatOptions.builder()
+                                .model(chatDeployment)
+                                .deploymentName(chatDeployment)
+                                .maxCompletionTokens(maxCompletionTokens)
                 )
                 .user(userPrompt)
                 .call()
                 .content();
     }
+
 
     /*
      * Detect letters written using a non-Latin Unicode script.

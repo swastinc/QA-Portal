@@ -1,3 +1,5 @@
+import { endLocalSession } from "./authSession";
+
 export const UNAUTHORIZED_SESSION_EVENT = "qa-portal:unauthorized-session";
 
 const UNAUTHORIZED_EVENT_COOLDOWN_MS = 4000;
@@ -93,6 +95,7 @@ export function notifyUnauthorizedSession(detail = {}) {
 
   lastUnauthorizedSignature = signature;
   lastUnauthorizedAt = now;
+  endLocalSession("session_expired");
 
   window.dispatchEvent(
     new CustomEvent(UNAUTHORIZED_SESSION_EVENT, {

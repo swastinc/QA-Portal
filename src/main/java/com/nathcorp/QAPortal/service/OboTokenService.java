@@ -263,7 +263,7 @@ public class OboTokenService {
         String token = extractTokenFromHeader(authorizationHeader);
 
 
-        printUnverifiedJwtDebug(token);
+
 
         try {
             RemoteJWKSet<SecurityContext> jwkSource = getJwkSource();
@@ -298,13 +298,13 @@ public class OboTokenService {
             return claims;
 
         } catch (ResponseStatusException ex) {
-            ex.printStackTrace();
+
 
 
             throw ex;
 
         } catch (Exception ex) {
-            ex.printStackTrace();
+
 
 
             if (isJwksFetchFailure(ex)) {
@@ -419,7 +419,7 @@ public class OboTokenService {
             throw ex;
 
         } catch (Exception ex) {
-            ex.printStackTrace();
+
 
 
             throw new ResponseStatusException(
@@ -499,7 +499,7 @@ public class OboTokenService {
             return token;
 
         } catch (Exception ex) {
-            ex.printStackTrace();
+
 
             throw ex;
         }
@@ -557,7 +557,6 @@ public class OboTokenService {
 
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
 
-            cause.printStackTrace();
 
 
             if (cause instanceof MsalServiceException serviceException) {
@@ -571,18 +570,18 @@ public class OboTokenService {
             );
 
         } catch (MsalServiceException ex) {
-            ex.printStackTrace();
+
 
 
             throw mapMsalExceptionToResponse(ex);
 
         } catch (Exception ex) {
-            ex.printStackTrace();
+
 
 
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
-                    "OBO token acquisition failed: " + ex.getMessage(),
+                    "Unable to acquire delegated access.",
                     ex
             );
         }
@@ -603,7 +602,7 @@ public class OboTokenService {
 
 
         } catch (Exception ex) {
-            ex.printStackTrace();
+
         }
 
         // Step 3: Create HTTP request
@@ -686,7 +685,7 @@ public class OboTokenService {
 
         return new ResponseStatusException(
                 HttpStatus.INTERNAL_SERVER_ERROR,
-                "OBO token acquisition failed: " + ex.getMessage(),
+                "Unable to acquire delegated access.",
                 ex
         );
     }
@@ -722,34 +721,4 @@ public class OboTokenService {
         return result;
     }
 
-    private void printUnverifiedJwtDebug(String token) {
-
-        try {
-            if (!StringUtils.hasText(token)) {
-                return;
-            }
-
-            SignedJWT signedJWT = SignedJWT.parse(token);
-
-
-            JWTClaimsSet unverifiedClaims = signedJWT.getJWTClaimsSet();
-
-
-
-        } catch (Exception ex) {
-            ex.printStackTrace();
-        }
-    }
-
-    private String maskToken(String token) {
-        if (!StringUtils.hasText(token)) {
-            return "null-or-blank";
-        }
-
-        if (token.length() <= 20) {
-            return "***";
-        }
-
-        return token.substring(0, 10) + "..." + token.substring(token.length() - 10);
-    }
 }

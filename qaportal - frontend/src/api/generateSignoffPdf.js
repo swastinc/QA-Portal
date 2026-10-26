@@ -3,7 +3,6 @@ import autoTable from "jspdf-autotable";
 import { Chart, ArcElement, Tooltip, Legend, Title } from "chart.js";
 import { useSelector } from "react-redux";
 
-
 Chart.register(ArcElement, Tooltip, Legend, Title);
 
 function buildPieDataset(counts = {}, colorMap = {}) {
@@ -56,12 +55,11 @@ const BUG_COLOR_MAP = {
   Closed: "#EC4899",
 };
 
-const ISSUE_COLOR_MAP = { 
+const ISSUE_COLOR_MAP = {
   Active: "#818CF8",
   Closed: "#4ADE80",
   Unknown: "#9CA3AF",
 };
-
 
 const SEVERITY_COLOR_MAP = {
   Critical: "#EF4444",
@@ -233,8 +231,6 @@ function cleanCounts(obj = {}, colorMap = {}) {
   return ordered;
 }
 
-
-
 export async function generateQASignoffPdf({
   userData,
   userInput,
@@ -247,11 +243,9 @@ export async function generateQASignoffPdf({
 }) {
 
  const doc = new jsPDF({ unit: "pt", format: "a4" });
-  console.log("gen pdf chart data.", chartsData);
-  const pageW = doc.internal.pageSize.getWidth();
+   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
-  console.log("dash pdf....", dashWorkItems);
-  const M = 48;
+   const M = 48;
   const contentW = pageW - M * 2;
 
   let y = M;
@@ -556,8 +550,6 @@ const dashTable = ({ head, body, colStyles, didParseCell }) => {
 
 setH2("Sign Off Document");
 
-
-
 dashTable({
   head: ["Version", "Date", "Description of Changes", "Approved By"],
   body: [[
@@ -595,8 +587,6 @@ dashTable({
 
 setBr(10);
 
-
-
 // -------- Build Details (Table like Test Coverage Summary) --------
 setH2("Build Details");
 
@@ -607,7 +597,6 @@ const developerName = (() => {
   }
   return preparedBy || userInput.username || userInput.email || "";
 })();
-
 
 dashTable({
   head: [
@@ -651,7 +640,6 @@ setBr(12);
 
 setBr(12);
 
-
   // --------- Overview ---------
   setH2("Overview");
   paragraph(userInput.overview);
@@ -691,7 +679,6 @@ setBr(12);
     valign: "middle",
   },
 });
-
 
   setBr(10);
 
@@ -764,8 +751,6 @@ setBr(12);
   imageGrid2x2(pieImgs, 190, 14);
   setBr(8);
 
-
-
   // const data = chartsData || assets.chartsData || {};
 
   // --------- Bugs & Issues Summary ---------
@@ -793,7 +778,6 @@ dashTable({
     halign: "right",
   },
 });
-
 
 setBr(10);
 setBr(8);
@@ -837,7 +821,6 @@ dashTable({
     }
   },
 });
-
 
 setBr(20);
   // --------- User input sections ---------

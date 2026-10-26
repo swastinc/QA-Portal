@@ -15,7 +15,6 @@
  */
 import { useSelector } from "react-redux";
 
-
 export function mapBuildDtoToRelease(b) {
   if (!b || typeof b !== "object") return null;
 

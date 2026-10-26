@@ -2,9 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { isUnauthorizedError } from "../config/unauthorizedSession";
-import { useMsal } from "@azure/msal-react";
 import { syncAdUsers } from "../api/adSyncApi";
-import { getGraphTokenAsync } from "../config/msalConfig";
 
 // ✅ use these API helpers (DB only)
 import { getAllUsers, updateUserRole } from "../api/userFromEmail"; // <-- adjust path as per your project
@@ -76,7 +74,6 @@ function dedupeUsers(list) {
 }
 
 export default function AdminControlPanel() {
-  const { instance, accounts } = useMsal();
   const [syncingAd, setSyncingAd] = useState(false);
   // --------------------
   // Toast
@@ -178,13 +175,7 @@ export default function AdminControlPanel() {
     try {
       setSyncingAd(true);
 
-      const graphToken = await getGraphTokenAsync();
-
-      if (!graphToken) {
-        throw new Error("Unable to acquire Microsoft Graph token");
-      }
-
-      const result = await syncAdUsers(graphToken);
+      const result = await syncAdUsers();
 
       setToast({
         type: "ok",
@@ -193,7 +184,7 @@ export default function AdminControlPanel() {
 
       await loadUsersFromDb();
     } catch (e) {
-      console.error("AD Sync Error:", e);
+      console.error("AD Sync failed");
 
       setToast({
         type: "err",

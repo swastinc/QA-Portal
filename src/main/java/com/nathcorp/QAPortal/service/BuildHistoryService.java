@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 @Service
 public class BuildHistoryService {
@@ -505,10 +504,26 @@ public class BuildHistoryService {
     }
 
     public BuildDto getBuildByProjectId(String id) {
+        List<BuildDto> exactMatches = repository.findByProjectId(id);
+        if (exactMatches.size() > 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Multiple builds match projectId: " + id
+            );
+        }
+        if (!exactMatches.isEmpty()) {
+            return exactMatches.get(0);
+        }
 
-        return repository
-                .findByProjectId(id)
-                .orElse(null);
+        // Older builds may have a compact Cosmos id but a spaced id in API responses.
+        List<BuildDto> generatedMatches = repository.findByGeneratedProjectId(id);
+        if (generatedMatches.size() > 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Multiple builds match projectId: " + id
+            );
+        }
+        return generatedMatches.isEmpty() ? null : generatedMatches.get(0);
     }
 
     public String getLatestReleasedVersionByProjectNameAndBuildName(
@@ -570,14 +585,10 @@ public class BuildHistoryService {
             BuildDto request
     ) {
 
-        BuildDto existing = repository
-                .findByProjectId(projectId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "Build not found with projectId: "
-                                        + projectId
-                        )
-                );
+        BuildDto existing = getBuildByProjectId(projectId);
+        if (existing == null) {
+            throw new RuntimeException("Build not found with projectId: " + projectId);
+        }
 
         String oldBuildVersion =
                 existing.getBuildVersion();
@@ -593,22 +604,14 @@ public class BuildHistoryService {
                     existing.getProjectName()
                             + request.getBuildVersion();
 
-            repository
-                    .findByProjectId(newProjectId)
-                    .ifPresent(build -> {
-                        throw new BuildAlreadyExistsException(
-                                "Build already exists."
-                        );
-                    });
+            if (getBuildByProjectId(newProjectId) != null) {
+                throw new BuildAlreadyExistsException("Build already exists.");
+            }
 
-            BuildDto oldDocument = repository
-                    .findByProjectId(projectId)
-                    .orElseThrow(() ->
-                            new RuntimeException(
-                                    "Old build not found with projectId: "
-                                            + projectId
-                            )
-                    );
+            BuildDto oldDocument = getBuildByProjectId(projectId);
+            if (oldDocument == null) {
+                throw new RuntimeException("Old build not found with projectId: " + projectId);
+            }
 
             updateAllowedBuildFields(existing, request);
 
@@ -787,14 +790,10 @@ public class BuildHistoryService {
             String qaAssigneeEmail
     ) {
 
-        Optional<BuildDto> optionalBuild =
-                repository.findByProjectId(projectId);
-
-        if (optionalBuild.isEmpty()) {
+        BuildDto build = getBuildByProjectId(projectId);
+        if (build == null) {
             return null;
         }
-
-        BuildDto build = optionalBuild.get();
 
         User user = userRepo.findByEmail(qaAssigneeEmail).orElse(null);
 

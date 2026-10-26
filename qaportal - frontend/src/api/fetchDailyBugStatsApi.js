@@ -1,13 +1,9 @@
+
 // src/api/fetchDailyBugStatsApi.js
 
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
 
-const BASE = import.meta.env.VITE_API_BASE_URL;
+const BASE = window.location.origin;
 const ENDPOINT = "/api/bugStats";
 
 async function readErrorBody(response) {
@@ -19,26 +15,12 @@ async function readErrorBody(response) {
   }
 }
 
-export async function fetchDailyBugStats({
-  token,
-  authToken,
-  organization,
-  project,
-  startDate,
-  endDate,
-  tagName,
-  signal,
-}) {
+export async function fetchDailyBugStats({ organization, project, startDate, endDate, tagName, signal }) {
   if (!organization || !project || !startDate || !endDate || !tagName) {
     throw new Error(
       "organization, project, startDate, endDate, and tagName are required"
     );
   }
-
-  const backendApiToken = await resolveBackendApiToken(
-    token || authToken,
-    "bug-stats"
-  );
 
   const params = new URLSearchParams();
   params.append("organization", organization);
@@ -49,25 +31,19 @@ export async function fetchDailyBugStats({
 
   const url = `${BASE}${ENDPOINT}?${params.toString()}`;
 
-  async function requestWithToken(activeToken, retried = false) {
+  async function requestWithSession() {
     const res = await fetch(url, {
       method: "GET",
       credentials: "include",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${activeToken}`,
       },
       signal,
     });
 
     if (res.status === 401) {
       const errorText = await readErrorBody(res);
-      if (!retried) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return requestWithToken(freshToken, true);
-        }
-      }
+
       throw createUnauthorizedSessionError(errorText, "bug-stats");
     }
 
@@ -80,11 +56,8 @@ export async function fetchDailyBugStats({
 
     if (!res.ok) {
       const errorText = await readErrorBody(res);
-      if (!retried && isUnauthorizedPayloadMessage(errorText)) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return requestWithToken(freshToken, true);
-        }
+      if (isUnauthorizedPayloadMessage(errorText)) {
+
         throw createUnauthorizedSessionError(errorText, "bug-stats");
       }
       const error = new Error(
@@ -102,5 +75,5 @@ export async function fetchDailyBugStats({
     };
   }
 
-  return requestWithToken(backendApiToken);
+  return requestWithSession();
 }

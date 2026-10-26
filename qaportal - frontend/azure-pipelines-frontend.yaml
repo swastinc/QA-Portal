@@ -46,8 +46,6 @@ steps:
       ls -la "qaportal - frontend/Dockerfile" || true
       echo "Env file (if committed):"
       ls -la "qaportal - frontend/$(ENV_FILE)" || true
-      echo "nginx.conf:"
-      ls -la "qaportal - frontend/nginx.conf" || true
     displayName: "Debug: verify frontend files exist"
 
   # PR build only (no push)

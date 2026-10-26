@@ -153,7 +153,7 @@ public class BugAnalyticsService {
             String fieldsParam = "System.Id,System.Title,System.State,System.CreatedDate,Microsoft.VSTS.Common.ResolvedDate,Microsoft.VSTS.Common.ClosedDate";
 
             URI uri = UriComponentsBuilder
-                    .fromHttpUrl(String.format("https://dev.azure.com/%s/%s/_apis/wit/workitems", organization, project))
+                    .fromUriString(String.format("https://dev.azure.com/%s/%s/_apis/wit/workitems", organization, project))
                     .queryParam("ids", idsParam)
                     .queryParam("fields", fieldsParam)
                     .queryParam("api-version", "7.1")

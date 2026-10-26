@@ -1,12 +1,8 @@
-// api/centralRepoApi.js
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+// api/centralRepoApi.js
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin;
 const ENDPOINT = "/api/centralrepo";
 
 function normalizeOpts(tokenOrOpts) {
@@ -16,24 +12,12 @@ function normalizeOpts(tokenOrOpts) {
   return tokenOrOpts && typeof tokenOrOpts === "object" ? tokenOrOpts : {};
 }
 
-async function request(url, options = {}, retried = false) {
-  const {
-    signal,
-    token,
-    authToken,
-    headers: optsHeaders,
-    ...rest
-  } = options;
-
-  const backendToken = await resolveBackendApiToken(
-    token || authToken,
-    "central-repo"
-  );
+async function request(url, options = {}) {
+  const { signal, headers: optsHeaders, ...rest } = options;
 
   const headers = {
     Accept: "application/json",
     ...(optsHeaders || {}),
-    Authorization: `Bearer ${backendToken}`,
   };
 
   if (
@@ -52,19 +36,7 @@ async function request(url, options = {}, retried = false) {
 
   if (res.status === 401) {
     const text = await res.text().catch(() => "");
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(
-          url,
-          {
-            ...options,
-            token: freshToken,
-          },
-          true
-        );
-      }
-    }
+
     throw createUnauthorizedSessionError(
       text || "Unauthorized. Please sign in again.",
       "central-repo"
@@ -74,18 +46,8 @@ async function request(url, options = {}, retried = false) {
   if (!res.ok) {
     const text = await res.text().catch(() => "");
 
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(
-          url,
-          {
-            ...options,
-            token: freshToken,
-          },
-          true
-        );
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
+
       throw createUnauthorizedSessionError(text, "central-repo");
     }
 

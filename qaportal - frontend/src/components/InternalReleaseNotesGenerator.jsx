@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 import { saveAs } from "file-saver";
 import { fetchActiveIssuesList } from "../api/fetchIssues";
 import { getAllUsers } from "../api/userFromEmail";
-import { getBackendApiTokenAsync } from "../config/msalConfig";
+import { requireSession } from "../config/authSession";
 import { fetchFinalBuilds } from "../api/fetchBuildsApi";
 import { fetchBugsList } from "../api/fetchBugs";
 import {
@@ -441,7 +441,6 @@ export default function InternalReleaseNotesGenerator({
   // async function fetchProjectss(token) {
   //   const res = await fetch(`${BASE_URL}/api/ado/projects`, {
   //     method: "GET",
-  //     headers: { Authorization: `Bearer ${token}` },
   //   });
   //   if (!res.ok) {
   //     const text = await res.text();
@@ -538,7 +537,7 @@ export default function InternalReleaseNotesGenerator({
 
       try {
         const [token, finalBuildsResponse] = await Promise.all([
-          getBackendApiTokenAsync(),
+          requireSession(),
           fetchFinalBuilds(project),
         ]);
 

@@ -1,6 +1,6 @@
 // src/components/PendingSignoffApprovals.jsx
 import React, { useEffect, useMemo, useState } from "react";
-import { useSelector, useDispatch } from "react-redux";
+import { useSelector } from "react-redux";
 import {
   getAllSignoffsPendingApproval,
   approveSignoffById,
@@ -9,7 +9,7 @@ import {
 import { createNotification } from "../api/notificationsApi";
 import { getQAEngineersUsers, markSignoffApprovalsSeen } from "../api/userFromEmail";
 import { fetchConfidenceScore } from "../api/fetchConfidenceScore";
-import { getBackendApiTokenAsync } from "../config/msalConfig";
+import { requireSession } from "../config/authSession";
 import { isUnauthorizedError } from "../config/unauthorizedSession";
 
 import {
@@ -165,13 +165,12 @@ function normalizeTeamsPayload(payload) {
 }
 
 export default function PendingSignoffApprovals() {
-  const { email, username, role, authToken, token, accessToken } = useSelector((state) => state.auth);
+  const { email, username } = useSelector((state) => state.auth);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState("");
-  const [sortDir, setSortDir] = useState("desc"); // newest first
 
   // confidence banner state
   const [confidenceScore, setConfidenceScore] = useState(null);
@@ -198,12 +197,8 @@ export default function PendingSignoffApprovals() {
   const [rejectRemarks, setRejectRemarks] = useState("");
   const [lowConfidenceConfirmOpen, setLowConfidenceConfirmOpen] = useState(false);
   const [qaUsers, setQaUsers] = useState([]);
-  const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+  const BASE_URL = window.location.origin || "http://localhost:8080";
   const organization = import.meta.env.VITE_ORGANIZATION || "";
-  const confidenceVersion = useMemo(() => {
-    return String(approveItem?.version || "").trim();
-  }, [approveItem]);
-
   const confidenceProject = useMemo(() => {
     return approveItem?.projectName || approveItem?.project || "";
   }, [approveItem]);
@@ -291,11 +286,11 @@ export default function PendingSignoffApprovals() {
     list.sort((a, b) => {
       const da = new Date(a.createdAt || a.dateChanged || 0).getTime();
       const db = new Date(b.createdAt || b.dateChanged || 0).getTime();
-      return sortDir === "desc" ? db - da : da - db;
+      return db - da;
     });
 
     return list;
-  }, [items, search, sortDir]);
+  }, [items, search]);
 
 
 
@@ -311,7 +306,7 @@ export default function PendingSignoffApprovals() {
 
       try {
         setConfidenceLoading(true);
-        const backendToken = await getBackendApiTokenAsync();
+        const backendToken = await requireSession();
         if (!backendToken) {
           if (!ignore) {
             setConfidenceScore(null);
@@ -320,7 +315,6 @@ export default function PendingSignoffApprovals() {
         }
 
         const score = await fetchConfidenceScore({
-          authToken: `Bearer ${backendToken}`,
           organization,
           project: confidenceProject,
           tag: confidenceTag,
@@ -397,16 +391,6 @@ export default function PendingSignoffApprovals() {
       const data = await getAllTeamsWithChannels();
       const normalized = normalizeTeamsPayload(data);
       setTeams(normalized);
-
-      // Preselect first team/channel if empty
-      const firstTeam = normalized[0];
-      if (firstTeam?.teamId && !selectedTeamId) {
-        setSelectedTeamId(firstTeam.teamId);
-      }
-      const firstCh = firstTeam?.channels?.[0];
-      if (firstCh?.channelId && !selectedChannelId) {
-        setSelectedChannelId(firstCh.channelId);
-      }
     } catch (e) {
       console.error(e);
       setTeamsErr(e?.message || "Failed to load Teams channels");
@@ -420,36 +404,14 @@ export default function PendingSignoffApprovals() {
     return t?.channels || [];
   }, [teams, selectedTeamId]);
 
-  // If team changes (or teams loaded), ensure channel belongs to team
-  useEffect(() => {
-    if (!approveModalOpen) return;
-    if (!selectedTeamId) return;
-
-    const chans = channelsForSelectedTeam;
-    if (!Array.isArray(chans) || chans.length === 0) {
-      setSelectedChannelId("");
-      return;
-    }
-
-    const stillValid = chans.some((c) => c.channelId === selectedChannelId);
-    if (!stillValid) {
-      setSelectedChannelId(chans[0].channelId);
-    }
-  }, [approveModalOpen, selectedTeamId, channelsForSelectedTeam, selectedChannelId]);
-
-  const openApproveModal = async (signoff) => {
+  const openApproveModal = (signoff) => {
     setApproveItem(signoff);
     setTeamsRemarks("");
     setTeamsErr("");
+    setSelectedTeamId("");
+    setSelectedChannelId("");
     setApproveModalOpen(true);
-
-    await loadTeamsIfNeeded();
-
-    if (!selectedTeamId && teams[0]?.teamId) setSelectedTeamId(teams[0].teamId);
-    const t = teams.find((x) => x.teamId === (selectedTeamId || teams[0]?.teamId));
-    if (!selectedChannelId && t?.channels?.[0]?.channelId) {
-      setSelectedChannelId(t.channels[0].channelId);
-    }
+    loadTeamsIfNeeded();
   };
 
   const closeApproveModal = () => {
@@ -463,23 +425,15 @@ export default function PendingSignoffApprovals() {
 
   const handleApprove = async (signoff) => {
     if (!signoff?.id) return;
-    await openApproveModal(signoff);
+    openApproveModal(signoff);
   };
 
   const completeApproveAndPost = async () => {
     const s = approveItem;
     if (!s?.id) return;
 
-    if (!teamsErr) {
-      if (!selectedTeamId) {
-        setTeamsErr("Please select a Team.");
-        return;
-      }
-      if (!selectedChannelId) {
-        setTeamsErr("Please select a Channel.");
-        return;
-      }
-    }
+    const postToTeams = teams.some((team) => team.teamId === selectedTeamId) &&
+      channelsForSelectedTeam.some((channel) => channel.channelId === selectedChannelId);
 
     setActionId(s.id);
     setActionType("approve");
@@ -522,7 +476,7 @@ export default function PendingSignoffApprovals() {
 
       removeFromList(s.id);
 
-      if (!teamsErr && selectedTeamId && selectedChannelId) {
+      if (postToTeams) {
         const pdf = getPdfUrl(s);
         const project = s.projectName || s.project || "—";
 
@@ -771,16 +725,24 @@ export default function PendingSignoffApprovals() {
             <div className="p-4 space-y-3">
               {teamsErr ? (
                 <div className="rounded-xl bg-amber-50 text-amber-800 ring-1 ring-amber-100 px-3 py-2 text-sm">
-                  {teamsErr} (You can still approve without posting.)
+                  {teamsErr} You can still approve without posting. <button type="button" className="underline" onClick={loadTeamsIfNeeded}>Retry</button>
                 </div>
               ) : null}
+              {!teamsLoading && !teamsErr && teams.length === 0 && (
+                <div className="text-sm text-amber-800">No Teams channels are available. You can still approve.</div>
+              )}
+
+              <p className="text-xs text-gray-500">Team and channel are optional. Select both to post this approval to Teams.</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-gray-500 mb-1">Team</label>
                   <select
                     value={selectedTeamId}
-                    onChange={(e) => setSelectedTeamId(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedTeamId(e.target.value);
+                      setSelectedChannelId("");
+                    }}
                     disabled={teamsLoading || !!teamsErr}
                     className="w-full px-3 py-2 border rounded-md text-sm bg-white"
                   >

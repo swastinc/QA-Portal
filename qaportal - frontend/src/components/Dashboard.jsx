@@ -24,7 +24,7 @@ import {
 } from "../config/storage";
 import { isUnauthorizedError } from "../config/unauthorizedSession";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = window.location.origin;
 const ORGANIZATION = import.meta.env.VITE_ORGANIZATION;
 
 const DEFAULT_STATS = [
@@ -566,7 +566,7 @@ function LoadingDialog({
 }
 
 export default function Dashboard({
-  backendApiToken,
+  sessionReady,
   project,
   build,
   buildName,
@@ -579,7 +579,7 @@ export default function Dashboard({
    * We are not using frontend token here because backend should acquire
    * ADO token using OboTokenService.
    */
-  const authToken = backendApiToken;
+  const sessionStatus = sessionReady;
 
   const [stats, setStats] = useState(DEFAULT_STATS);
   const [testProgress, setTestProgress] = useState(null);
@@ -692,7 +692,7 @@ export default function Dashboard({
   }, [project, buildName, build]);
 
   useEffect(() => {
-    if (!project || !isBuildAvailable || !authToken) {
+    if (!project || !isBuildAvailable || !sessionStatus) {
       setBugChartData([]);
       setBugChartLabels([]);
       return;
@@ -707,7 +707,7 @@ export default function Dashboard({
           undefined,
           ORGANIZATION,
           project,
-          authToken,
+          sessionStatus,
           null,
           buildName || "",
           controller.signal,
@@ -763,13 +763,13 @@ export default function Dashboard({
     project,
     build,
     buildName,
-    authToken,
+    sessionStatus,
     isBuildAvailable,
     cacheKey,
   ]);
 
   useEffect(() => {
-    if (!project || !isBuildAvailable || !authToken) {
+    if (!project || !isBuildAvailable || !sessionStatus) {
       setIssueChartData([]);
       setIssueChartLabels([]);
       setIssueStatusError("");
@@ -787,7 +787,7 @@ export default function Dashboard({
           project,
           buildName || "",
           build || "",
-          authToken,
+          sessionStatus,
           controller.signal
         );
 
@@ -809,10 +809,7 @@ export default function Dashboard({
 
         const values = labels.map((label) => Number(byTitle[label] || 0));
 
-        console.log("[Issue Pie isolated] raw response:", issueResponse);
-        console.log("[Issue Pie isolated] grouped:", byTitle);
-        console.log("[Issue Pie isolated] labels:", labels);
-        console.log("[Issue Pie isolated] data:", values);
+       
 
         setIssueChartLabels(labels);
         setIssueChartData(values);
@@ -852,13 +849,13 @@ export default function Dashboard({
     project,
     build,
     buildName,
-    authToken,
+    sessionStatus,
     isBuildAvailable,
     cacheKey,
   ]);
 
   useEffect(() => {
-    if (!project || !isBuildAvailable || !authToken) {
+    if (!project || !isBuildAvailable || !sessionStatus) {
       setTaskChartData([]);
       setTaskChartLabels([]);
       setTaskStatusError("");
@@ -876,7 +873,7 @@ export default function Dashboard({
           project,
           buildName || "",
           build || "",
-          authToken,
+          sessionStatus,
           controller.signal
         );
 
@@ -896,10 +893,7 @@ export default function Dashboard({
         ];
         const values = labels.map((label) => Number(byTitle[label] || 0));
 
-        console.log("[Task Pie isolated] raw response:", taskResponse);
-        console.log("[Task Pie isolated] grouped:", byTitle);
-        console.log("[Task Pie isolated] labels:", labels);
-        console.log("[Task Pie isolated] data:", values);
+        
 
         setTaskChartLabels(labels);
         setTaskChartData(values);
@@ -938,13 +932,13 @@ export default function Dashboard({
     project,
     build,
     buildName,
-    authToken,
+    sessionStatus,
     isBuildAvailable,
     cacheKey,
   ]);
 
   useEffect(() => {
-    if (!project || !isBuildAvailable || !authToken) {
+    if (!project || !isBuildAvailable || !sessionStatus) {
       setSeverityChartData([]);
       setSeverityChartLabels([]);
       return;
@@ -956,7 +950,7 @@ export default function Dashboard({
     (async () => {
       try {
         const severityResponse = await fetchBugSeverity({
-          authToken,
+          sessionStatus,
           organization: ORGANIZATION,
           project,
           tagName: build || "",
@@ -1004,7 +998,7 @@ export default function Dashboard({
     project,
     build,
     buildName,
-    authToken,
+    sessionStatus,
     isBuildAvailable,
     cacheKey,
   ]);
@@ -1039,7 +1033,7 @@ export default function Dashboard({
   }
 
   const handleFetchConfidenceScore = async () => {
-    if (!project) {
+    if (!isBuildAvailable || scoreLoading || !sessionStatus) {
       return;
     }
 
@@ -1049,15 +1043,14 @@ export default function Dashboard({
 
       const confidenceScore = await fetchConfidenceScore({
         apiBase: `${BASE_URL}/api/confidence/calculate`,
-        authToken: backendApiToken,
+        sessionStatus: sessionReady,
         organization: ORGANIZATION,
         project,
         tag: build && build !== "__NO_BUILDS__" ? build : "",
         buildName: buildName && buildName !== "__NO_BUILDS__" ? buildName : "",
       });
 
-      console.log("Fetching confidence score for project:", confidenceScore);
-
+ 
       const finalScore = Number.isFinite(confidenceScore)
         ? confidenceScore
         : null;
@@ -1133,22 +1126,14 @@ export default function Dashboard({
       setProjectProgressData(emptyProjectProgress);
     }
 
-    if (!authToken) {
+    if (!sessionStatus) {
       setLoading(false);
       setIsLoading(false);
       setBugsLoading(false);
       setErr(null);
       return;
     }
-
-    console.log(
-      "Dashboard useEffect triggered for project:",
-      project,
-      "build name:",
-      buildName,
-      "and version:",
-      build
-    );
+ 
 
     const controller = new AbortController();
 
@@ -1168,14 +1153,7 @@ export default function Dashboard({
 
         const startDate = start.toISOString().split("T")[0];
 
-        console.log(
-          "Dashboard Fetching issues for project:",
-          project,
-          "build name:",
-          buildName,
-          "and version:",
-          build
-        );
+        
 
         const [
           dashboardMetricsResult,
@@ -1196,7 +1174,7 @@ export default function Dashboard({
                   buildName,
                 },
                 {
-                  authToken,
+                  sessionStatus,
                   signal: controller.signal,
                 }
               )
@@ -1206,7 +1184,7 @@ export default function Dashboard({
           undefined,
           ORGANIZATION,
           project,
-          authToken,
+          sessionStatus,
           null,
           buildName || "",
           controller.signal,
@@ -1217,7 +1195,7 @@ export default function Dashboard({
             undefined,
             ORGANIZATION,
             project,
-            authToken,
+            sessionStatus,
             build || "",
             buildName,
             controller.signal
@@ -1225,7 +1203,7 @@ export default function Dashboard({
 
           build
             ? fetchDailyBugStats({
-              authToken,
+              sessionStatus,
               organization: ORGANIZATION,
               project,
               startDate,
@@ -1238,7 +1216,7 @@ export default function Dashboard({
 
           build
             ? fetchBugSeverity({
-                authToken,
+                sessionStatus,
                 organization: ORGANIZATION,
                 project,
                 tagName: build,
@@ -1263,7 +1241,7 @@ export default function Dashboard({
             project,
             buildName || "",
             build || "",
-            authToken,
+            sessionStatus,
             controller.signal
           ),
 
@@ -1273,7 +1251,7 @@ export default function Dashboard({
             project,
             buildName || "",
             build || "",
-            authToken,
+            sessionStatus,
             controller.signal
           ),
 
@@ -1422,7 +1400,7 @@ export default function Dashboard({
     project,
     build,
     buildName,
-    authToken,
+    sessionStatus,
     isBuildAvailable,
   ]);
 
@@ -1435,7 +1413,7 @@ export default function Dashboard({
       return;
     }
 
-    if (!authToken) {
+    if (!sessionStatus) {
       setBugsLoading(false);
       return;
     }
@@ -1458,7 +1436,7 @@ export default function Dashboard({
     (async () => {
       try {
         const recentBugs = await fetchRecentBugs({
-          authToken,
+          sessionStatus,
           organization: ORGANIZATION,
           project,
           signal: controller.signal,
@@ -1508,7 +1486,7 @@ export default function Dashboard({
       mounted = false;
       controller.abort();
     };
-  }, [recentBugsCacheKey, project, authToken]);
+  }, [recentBugsCacheKey, project, sessionStatus]);
 
 
   const RECENT_VISIBLE = 5;
@@ -1715,9 +1693,9 @@ export default function Dashboard({
 
                     <button
                       onClick={handleFetchConfidenceScore}
-                      disabled={scoreLoading || !authToken || !project}
+                      disabled={scoreLoading || !sessionStatus || !isBuildAvailable}
                       className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
-                        scoreLoading || !authToken || !project
+                        scoreLoading || !sessionStatus || !isBuildAvailable
                           ? "bg-gray-300 text-gray-600 cursor-not-allowed"
                           : "bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
                       }`}
@@ -1780,7 +1758,7 @@ export default function Dashboard({
               <CentralRepository
                 key={project || "central-repository"}
                 projectName={project}
-                backendApiToken={backendApiToken}
+                sessionReady={sessionReady}
               />
             </div>
           </section>

@@ -1,13 +1,10 @@
+
 // src/api/fetchTestProgress.js
 
-import {
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { isUnauthorizedPayloadMessage } from "./backendAuth";
 import { createUnauthorizedError } from "../config/unauthorizedSession";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = window.location.origin;
 
 function normalizeSignal(input) {
   if (!input) return undefined;
@@ -102,14 +99,12 @@ function buildProgressUrl(base, organization, project, tagValue, buildName) {
   return url.toString();
 }
 
-async function fetchJsonWithAuth(url, token, signal, retried = false) {
-  const backendApiToken = await resolveBackendApiToken(token, "test-progress");
+async function fetchJsonWithAuth(url, signal) {
 
   const init = {
     method: "GET",
     credentials: "include",
     headers: {
-      Authorization: `Bearer ${backendApiToken}`,
       Accept: "application/json",
     },
   };
@@ -124,12 +119,7 @@ async function fetchJsonWithAuth(url, token, signal, retried = false) {
 
   if (response.status === 401) {
     const text = await readErrorBody(response);
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
-    }
+
     throw createNonBlockingUnauthorizedError(text);
   }
 
@@ -142,11 +132,8 @@ async function fetchJsonWithAuth(url, token, signal, retried = false) {
 
   if (!response.ok) {
     const text = await readErrorBody(response);
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
+
       throw createNonBlockingUnauthorizedError(text);
     }
     const error = new Error(`HTTP ${response.status}: ${text || response.statusText}`);
@@ -200,7 +187,7 @@ export async function fetchTestProgress(
     String(buildName).trim()
   );
 
-  const rawData = await fetchJsonWithAuth(url, token, usedSignal);
+  const rawData = await fetchJsonWithAuth(url, usedSignal);
 
   let base = Array.isArray(rawData) ? rawData[0] : rawData;
 
@@ -221,13 +208,7 @@ export async function fetchTestProgress(
   ];
 }
 
-export async function updateTestStatus({
-  projectId,
-  testingStatus,
-  token,
-  authToken,
-  signal,
-}) {
+export async function updateTestStatus({ projectId, testingStatus, signal }) {
   if (!projectId || !String(projectId).trim()) {
     throw new Error("projectId is required");
   }
@@ -236,21 +217,15 @@ export async function updateTestStatus({
     throw new Error("testingStatus is required");
   }
 
-  const initialToken = await resolveBackendApiToken(
-    token || authToken,
-    "test-progress"
-  );
-
   const url = new URL(`${BASE_URL}/api/builds/update-test-status`);
   url.searchParams.set("projectId", String(projectId).trim());
   url.searchParams.set("testingStatus", String(testingStatus).trim());
 
-  async function requestWithToken(activeToken, retried = false) {
+  async function requestWithSession() {
     const response = await fetch(url.toString(), {
       method: "PUT",
       credentials: "include",
       headers: {
-        Authorization: `Bearer ${activeToken}`,
         Accept: "application/json",
       },
       signal,
@@ -258,12 +233,7 @@ export async function updateTestStatus({
 
     if (response.status === 401) {
       const text = await readErrorBody(response);
-      if (!retried) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return requestWithToken(freshToken, true);
-        }
-      }
+
       throw createNonBlockingUnauthorizedError(text);
     }
 
@@ -276,11 +246,8 @@ export async function updateTestStatus({
 
     if (!response.ok) {
       const text = await readErrorBody(response);
-      if (!retried && isUnauthorizedPayloadMessage(text)) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return requestWithToken(freshToken, true);
-        }
+      if (isUnauthorizedPayloadMessage(text)) {
+
         throw createNonBlockingUnauthorizedError(text);
       }
       const error = new Error(`HTTP ${response.status}: ${text || response.statusText}`);
@@ -291,5 +258,5 @@ export async function updateTestStatus({
     return response.json();
   }
 
-  return requestWithToken(initialToken);
+  return requestWithSession();
 }

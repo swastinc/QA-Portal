@@ -35,27 +35,6 @@ function truncateDescription(value, maxLength = 40) {
   return `${text.slice(0, maxLength)}...`;
 }
 
-function statusBadge(status) {
-  const st = (status || "pending").toLowerCase();
-  if (st === "approved")
-    return (
-      <span className="px-2 py-0.5 text-xs rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-        Approved
-      </span>
-    );
-  if (st === "rejected")
-    return (
-      <span className="px-2 py-0.5 text-xs rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-        Rejected
-      </span>
-    );
-  return (
-    <span className="px-2 py-0.5 text-xs rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-      Pending
-    </span>
-  );
-}
-
 function getBuildApprovalStatus(build) {
   const rawStatus = String(
     build?.approvalStatus ??
@@ -147,6 +126,7 @@ export default function DevManager({
   const [teamsData, setTeamsData] = useState([]);
   const [teamsLoading, setTeamsLoading] = useState(false);
   const [teamsErr, setTeamsErr] = useState("");
+  const [teamsReloadKey, setTeamsReloadKey] = useState(0);
 
   // ✅ Separate state for ID + Name (Team)
   const [selectedTeamId, setSelectedTeamId] = useState("");
@@ -155,33 +135,33 @@ export default function DevManager({
   // ✅ Separate state for ID + Name (Channel)
   const [selectedChannelId, setSelectedChannelId] = useState("");
   const [selectedChannelName, setSelectedChannelName] = useState("");
-  const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+  const BASE_URL = window.location.origin || "http://localhost:8080";
 
   useEffect(() => {
-    let mounted = true;
     markBuildApprovalsSeen().catch(() => {});
+  }, []);
 
-      (async () => {
-        setTeamsLoading(true);
-        setTeamsErr("");
-        try {
-          const raw = await getAllTeamsWithChannels();
-          if (!mounted) return;
-          const normalized = normalizeTeamsData(raw);
-          setTeamsData(normalized);
-        } catch (e) {
-          if (!mounted) return;
-          setTeamsErr(e?.message || "Failed to load Teams/channels");
-          setTeamsData([]);
-        } finally {
-          if (!mounted) return;
-          setTeamsLoading(false);
-        }
-      })();
+  useEffect(() => {
+    if (!modalOpen || modalType !== "approve") return;
+    let mounted = true;
+    setTeamsLoading(true);
+    setTeamsErr("");
+    getAllTeamsWithChannels()
+      .then((raw) => {
+        if (mounted) setTeamsData(normalizeTeamsData(raw));
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setTeamsErr(e?.message || "Failed to load Teams/channels");
+        setTeamsData([]);
+      })
+      .finally(() => {
+        if (mounted) setTeamsLoading(false);
+      });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [modalOpen, modalType, teamsReloadKey]);
 
   // Selected team object + its channels
   const selectedTeamObj = useMemo(() => {
@@ -189,52 +169,6 @@ export default function DevManager({
   }, [teamsData, selectedTeamId]);
 
   const channelsForTeam = selectedTeamObj?.channels || [];
-
-  // Keep names consistent if teamsData loads after IDs already set
-  useEffect(() => {
-    if (!teamsData.length) return;
-
-    const team = teamsData.find((t) => String(t.teamId) === String(selectedTeamId));
-    if (team && !selectedTeamName) setSelectedTeamName(team.teamName || team.teamId);
-
-    const ch = (team?.channels || []).find(
-      (c) => String(c.channelId) === String(selectedChannelId)
-    );
-    if (ch && !selectedChannelName) setSelectedChannelName(ch.channelName || ch.channelId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teamsData]);
-
-  // When approve modal opens: pick defaults if empty/invalid
-  useEffect(() => {
-    if (!modalOpen) return;
-    if (modalType !== "approve") return;
-    if (!teamsData.length) return;
-
-    // If no team selected -> first team + first channel
-    if (!selectedTeamId) {
-      const t0 = teamsData[0];
-      const c0 = t0?.channels?.[0];
-
-      setSelectedTeamId(t0?.teamId || "");
-      setSelectedTeamName(t0?.teamName || t0?.teamId || "");
-
-      setSelectedChannelId(c0?.channelId || "");
-      setSelectedChannelName(c0?.channelName || c0?.channelId || "");
-      return;
-    }
-
-    // If channel missing/invalid for selected team -> first channel
-    const team = teamsData.find((t) => String(t.teamId) === String(selectedTeamId));
-    const teamChannels = team?.channels || [];
-    const has = teamChannels.some((c) => String(c.channelId) === String(selectedChannelId));
-
-    if (!has) {
-      const c0 = teamChannels[0];
-      setSelectedChannelId(c0?.channelId || "");
-      setSelectedChannelName(c0?.channelName || c0?.channelId || "");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modalOpen, modalType, teamsData, selectedTeamId, selectedChannelId]);
 
   // Load pending builds
   useEffect(() => {
@@ -277,8 +211,7 @@ export default function DevManager({
         );
         // setBuilds(sampleBuilds.filter((s) => s.approvalStatus === "pending"));
       } finally {
-        if (!mounted) return;
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     })();
     return () => {
@@ -323,6 +256,10 @@ export default function DevManager({
     setModalType(type);
     setActiveBuild(build);
     setModalNote(build?.approvalNote || "");
+    setSelectedTeamId("");
+    setSelectedTeamName("");
+    setSelectedChannelId("");
+    setSelectedChannelName("");
     setModalOpen(true);
   };
 
@@ -352,11 +289,8 @@ export default function DevManager({
     setSelectedTeamId(newTeamId);
     setSelectedTeamName(newTeamName);
 
-    const team = teamsData.find((t) => String(t.teamId) === String(newTeamId));
-    const c0 = team?.channels?.[0];
-
-    setSelectedChannelId(c0?.channelId || "");
-    setSelectedChannelName(c0?.channelName || c0?.channelId || "");
+    setSelectedChannelId("");
+    setSelectedChannelName("");
   };
 
   // ✅ Channel selection updates BOTH: channelId + channelName (from selected option text)
@@ -371,10 +305,8 @@ export default function DevManager({
   const doAction = async () => {
     if (!activeBuild) return;
 
-    // if (modalType === "approve" && (!selectedTeamId || !selectedChannelId)) {
-    //   setErr("Please select a Teams team and channel to post the message.");
-    //   return;
-    // }
+    const postToTeams = modalType === "approve" &&
+      !!selectedTeamObj && channelsForTeam.some((c) => c.channelId === selectedChannelId);
 
     setSaving(true);
     try {
@@ -430,18 +362,27 @@ export default function DevManager({
         }
       }
 
-      if (modalType === "approve") {
-
-        // await sendTeamsMessage({
-        //   teamId: selectedTeamId,
-        //   channelId: selectedChannelId,
-        //   projectId: projectIdToSend,
-        //   remarks: (modalNote || "").trim() || `Approved by ${managerName}`,
-        // }).catch((e) => console.warn("Teams message failed:", e?.message || e));
+      let teamsPostError = null;
+      if (postToTeams) {
+        try {
+          await sendTeamsMessage({
+            teamId: selectedTeamId,
+            channelId: selectedChannelId,
+            projectId: projectIdToSend,
+            remarks: (modalNote || "").trim() || `Approved by ${managerName}`,
+          });
+        } catch (postError) {
+          teamsPostError = postError;
+        }
       }
 
       setBuilds((curr) => curr.filter((b) => b.id !== key));
       closeModal();
+      if (modalType === "approve") {
+        setActionDialogMessage(teamsPostError
+          ? `Build approved, but the Teams post failed: ${teamsPostError.message}`
+          : postToTeams ? "Build approved and posted to Teams." : "Build approved.");
+      }
     } catch (e) {
       if (isUnauthorizedError(e)) return;
       setErr(e?.message || "Action failed");
@@ -683,7 +624,7 @@ export default function DevManager({
         <div className="fixed inset-0 z-50 grid place-items-center">
           <div className="absolute inset-0 bg-black/30" onClick={closeModal} />
 
-          <div className="relative bg-white w-full max-w-lg rounded-xl shadow-xl p-5">
+          <div className="relative bg-white w-full max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl shadow-xl p-5">
             <h3 className="text-lg font-semibold text-gray-900 mb-1">
               {modalType === "approve" ? "Approve build" : "Reject build"}
             </h3>
@@ -703,22 +644,26 @@ export default function DevManager({
 
             {modalType === "approve" && (
               <div className="mt-4">
-                <div className="flex items-center justify-between">
-                  {/* <label className="text-sm text-gray-700 font-medium">
-                    Post release message to Teams
-                  </label>
-                  {teamsLoading && <span className="text-xs text-gray-500">Loading…</span>} */}
-                </div>
-
-                {/* {teamsErr && <div className="mt-1 text-xs text-rose-600">{teamsErr}</div>} */}
-
-                {/* <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="text-sm text-gray-700 font-medium">
+                  Post release message to Teams (optional)
+                </label>
+                <p className="mt-1 text-xs text-gray-500">Select both a team and channel to post. Approval works without them.</p>
+                {teamsLoading && <span className="ml-2 text-xs text-gray-500">Loading...</span>}
+                {teamsErr && (
+                  <div className="mt-1 text-xs text-amber-700">
+                    {teamsErr} <button type="button" className="underline" onClick={() => setTeamsReloadKey((key) => key + 1)}>Retry</button>
+                  </div>
+                )}
+                {!teamsLoading && !teamsErr && teamsData.length === 0 && (
+                  <div className="mt-1 text-xs text-amber-700">No Teams channels are available. You can still approve.</div>
+                )}
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="text-xs text-gray-600">Team</label>
+                    <label className="text-xs text-gray-600">Team (optional)</label>
                     <select
                       value={selectedTeamId}
                       onChange={onTeamChange}
-                      disabled={saving || teamsLoading || teamsData.length === 0}
+                      disabled={saving || teamsLoading || !!teamsErr || teamsData.length === 0}
                       className="mt-1 w-full px-3 py-2 text-sm border rounded-md bg-white"
                     >
                       <option value="">Select team</option>
@@ -731,11 +676,11 @@ export default function DevManager({
                   </div>
 
                   <div>
-                    <label className="text-xs text-gray-600">Channel</label>
+                    <label className="text-xs text-gray-600">Channel (optional)</label>
                     <select
                       value={selectedChannelId}
                       onChange={onChannelChange}
-                      disabled={saving || teamsLoading || !selectedTeamId}
+                      disabled={saving || teamsLoading || !!teamsErr || !selectedTeamId}
                       className="mt-1 w-full px-3 py-2 text-sm border rounded-md bg-white"
                     >
                       <option value="">Select channel</option>
@@ -746,9 +691,8 @@ export default function DevManager({
                       ))}
                     </select>
                   </div>
-                </div> */}
+                </div>
 
-                {/* ✅ This WILL update correctly now */}
                 {selectedTeamId && selectedChannelId && (
                   <div className="mt-2 text-xs text-gray-600">
                     Posting to:{" "}

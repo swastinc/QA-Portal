@@ -1,0 +1,25 @@
+
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.4.xsd">
+
+    <suppress>
+        <notes><![CDATA[
+            False positive: CVE-2020-29582.
+
+            This vulnerability affects Kotlin versions
+            before 1.4.21.
+
+            Kotlin 1.9.25 is not affected.
+
+            Suppressed artifacts:
+            - kotlin-stdlib:1.9.25
+            - kotlin-stdlib-jdk7:1.9.25
+            - kotlin-stdlib-jdk8:1.9.25
+            - kotlin-stdlib-common:1.9.25
+        ]]></notes>
+
+        <packageUrl regex="true">^pkg:maven/org\.jetbrains\.kotlin/kotlin-stdlib(-common|-jdk7|-jdk8)?@1\.9\.25$</packageUrl>
+
+        <cve>CVE-2020-29582</cve>
+    </suppress>
+
+</suppressions>

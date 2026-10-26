@@ -1,13 +1,9 @@
+
 // src/api/fetchBugs.js
 
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
 
-const BUGS_API_DEFAULT = `${import.meta.env.VITE_API_BASE_URL}/api/bugs`;
+const BUGS_API_DEFAULT = `${window.location.origin}/api/bugs`;
 
 async function readErrorBody(res) {
   try {
@@ -19,33 +15,20 @@ async function readErrorBody(res) {
 }
 
 async function fetchJsonWithAuth(
-  url,
-  token,
-  signal = undefined,
-  retried = false
+  url, signal = undefined
 ) {
-  const backendApiToken = await resolveBackendApiToken(token, "bugs");
 
   const res = await fetch(url, {
     method: "GET",
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendApiToken}`,
     },
     signal,
   });
 
   if (res.status === 401) {
     const text = await readErrorBody(res);
-
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(text, "bugs");
   }
@@ -60,12 +43,7 @@ async function fetchJsonWithAuth(
   if (!res.ok) {
     const text = await readErrorBody(res);
 
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
 
       throw createUnauthorizedSessionError(text, "bugs");
     }
@@ -179,9 +157,7 @@ export async function fetchBugsList(
   );
 
   const data = await fetchJsonWithAuth(
-    url,
-    token,
-    signal
+    url, signal
   );
 
   const items = normalizeItems(data);
@@ -228,9 +204,7 @@ export async function fetchBugStats(
   );
 
   const data = await fetchJsonWithAuth(
-    currentUrl,
-    token,
-    signal
+    currentUrl, signal
   );
 
   const items = normalizeItems(data);
@@ -257,9 +231,7 @@ export async function fetchBugStats(
 
       const previousData =
         await fetchJsonWithAuth(
-          previousUrl,
-          token,
-          signal
+          previousUrl, signal
         );
 
       const previousItems =

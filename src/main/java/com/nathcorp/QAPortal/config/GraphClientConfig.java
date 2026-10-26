@@ -4,7 +4,7 @@ import com.azure.core.credential.AccessToken;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.credential.TokenRequestContext;
 import com.microsoft.graph.serviceclient.GraphServiceClient;
-import com.nathcorp.QAPortal.components.UserTokenStore;
+import com.nathcorp.QAPortal.service.OboTokenService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import reactor.core.publisher.Mono;
@@ -15,13 +15,10 @@ import java.time.OffsetDateTime;
 public class GraphClientConfig {
 
     @Bean
-    public GraphServiceClient graphClient(UserTokenStore tokenStore) {
+    public GraphServiceClient graphClient(OboTokenService tokenService, BffCurrentUser user) {
 
         TokenCredential delegatedCredential = requestContext -> {
-            String token = tokenStore.getGraphToken();
-            if (token == null || token.isBlank()) {
-                return Mono.error(new IllegalStateException("No GRAPH access token available in UserTokenStore"));
-            }
+            String token = tokenService.getGraphAccessToken(user.serverAuthorization());
             return Mono.just(new AccessToken(token, OffsetDateTime.now().plusMinutes(30)));
         };
 

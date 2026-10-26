@@ -177,18 +177,6 @@ public class BuildDto {
         return "build-" + UUID.randomUUID();
     }
 
-    /**
-     * Updates projectId if projectName or buildVersion changes
-     */
-    private void updateProjectId() {
-        this.projectId =
-                generateProjectId(
-                        this.projectName,
-                        this.builds,
-                        this.buildVersion
-                );
-    }
-
     // ---------------- Getters and Setters ----------------
 
     public String getProjectId() {
@@ -213,7 +201,6 @@ public class BuildDto {
 
     public void setBuildVersion(String buildVersion) {
         this.buildVersion = buildVersion;
-        updateProjectId();
     }
 
     public Boolean getPendingApproval() {
@@ -321,7 +308,6 @@ public class BuildDto {
 
     public void setProjectName(String projectName) {
         this.projectName = projectName;
-        updateProjectId();
     }
 
     public String getReleasedBy() {

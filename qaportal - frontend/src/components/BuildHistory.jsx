@@ -709,8 +709,7 @@ export default function BuildHistory() {
     (async () => {
       try {
         const data = await fetchAllFinalBuilds();
-        console.log("bh data..", data);
-        if (!alive) return;
+         if (!alive) return;
         setBackendBuilds(Array.isArray(data) ? data : []);
       } catch (e) {
         console.error(e);

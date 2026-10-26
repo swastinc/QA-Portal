@@ -30,12 +30,7 @@ COPY . .
 
 # Choose which env file to bake into build (safe)
 ARG ENV_FILE=.env.production
-ARG VITE_API_BASE_URL
-ARG VITE_AZUREAD_CLIENT_ID
-ARG VITE_AZUREAD_TENANT_ID
-ARG VITE_AZUREAD_REDIRECT_PATH
 ARG VITE_ORGANIZATION
-ARG VITE_BACKEND_API_SCOPE
 RUN set -eux; \
     if [ -f "$ENV_FILE" ]; then \
       echo "✅ Using env file: $ENV_FILE"; \
@@ -46,18 +41,13 @@ RUN set -eux; \
 
 # Build (Vite outputs to /app/dist)
 RUN set -eux; \
-    if [ -n "${VITE_API_BASE_URL:-}" ]; then export VITE_API_BASE_URL; fi; \
-    if [ -n "${VITE_AZUREAD_CLIENT_ID:-}" ]; then export VITE_AZUREAD_CLIENT_ID; fi; \
-    if [ -n "${VITE_AZUREAD_TENANT_ID:-}" ]; then export VITE_AZUREAD_TENANT_ID; fi; \
-    if [ -n "${VITE_AZUREAD_REDIRECT_PATH:-}" ]; then export VITE_AZUREAD_REDIRECT_PATH; fi; \
     if [ -n "${VITE_ORGANIZATION:-}" ]; then export VITE_ORGANIZATION; fi; \
-    if [ -n "${VITE_BACKEND_API_SCOPE:-}" ]; then export VITE_BACKEND_API_SCOPE; fi; \
     npm run build
 
 # ---------- runtime stage ----------
-FROM nginx:alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+FROM node:22-alpine
+RUN npm install --global serve@14.2.4 --no-audit --no-fund
+COPY --from=build /app/dist /app/dist
 
 EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["serve", "--single", "/app/dist", "--listen", "80"]

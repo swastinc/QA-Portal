@@ -1,11 +1,7 @@
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BUILD_API = `${import.meta.env.VITE_API_BASE_URL}/api/builds`;
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BUILD_API = `${window.location.origin}/api/builds`;
 
 async function parseResponse(res) {
   const text = await res.text().catch(() => "");
@@ -16,14 +12,13 @@ async function parseResponse(res) {
   }
 }
 
-async function requestWithRetry(url, init, source, token, retried = false) {
-  const backendToken = await resolveBackendApiToken(token, source);
+async function requestWithRetry(url, init, source) {
+
   const res = await fetch(url, {
     ...init,
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendToken}`,
       ...(init.headers || {}),
     },
   });
@@ -35,22 +30,12 @@ async function requestWithRetry(url, init, source, token, retried = false) {
     `Request failed (${res.status})`;
 
   if (res.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return requestWithRetry(url, init, source, freshToken, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(message, source);
   }
 
   if (!res.ok) {
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return requestWithRetry(url, init, source, freshToken, true);
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
 
       throw createUnauthorizedSessionError(message, source);
     }
@@ -63,7 +48,7 @@ async function requestWithRetry(url, init, source, token, retried = false) {
   return payload;
 }
 
-export async function approveBuildRpc(id, { notes, note, token, authToken } = {}) {
+export async function approveBuildRpc(id, { notes, note } = {}) {
   const finalNotes = String(notes ?? note ?? "").trim();
   const params = new URLSearchParams({
     id: String(id || "").trim(),
@@ -71,29 +56,20 @@ export async function approveBuildRpc(id, { notes, note, token, authToken } = {}
   });
 
   return requestWithRetry(
-    `${BUILD_API}/final?${params.toString()}`,
-    { method: "POST" },
-    "dev-manager",
-    token || authToken
+    `${BUILD_API}/final?${params.toString()}`, { method: "POST" }, "dev-manager"
   );
 }
 
 export async function rejectBuildRpc(
   id,
-  {
-    approvedBy,
-    note,
-    token,
-    authToken,
-  } = {}
+  { approvedBy, note } = {}
 ) {
   if (!id) {
     throw new Error("Build id is required");
   }
 
   return requestWithRetry(
-    `${BUILD_API}/${encodeURIComponent(id)}/reject`,
-    {
+    `${BUILD_API}/${encodeURIComponent(id)}/reject`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
@@ -102,8 +78,6 @@ export async function rejectBuildRpc(
         approvedBy: String(approvedBy || "").trim(),
         note: String(note || "").trim(),
       }),
-    },
-    "dev-manager",
-    token || authToken
+    }, "dev-manager"
   );
 }

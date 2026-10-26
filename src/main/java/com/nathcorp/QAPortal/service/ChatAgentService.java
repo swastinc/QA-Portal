@@ -1,14 +1,14 @@
 package com.nathcorp.QAPortal.service;
 
-import com.azure.core.exception.HttpResponseException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nathcorp.QAPortal.dto.UploadResponse;
 import com.nathcorp.QAPortal.tool.McpTools;
-import org.springframework.ai.azure.openai.AzureOpenAiChatOptions;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,29 +26,36 @@ public class ChatAgentService {
     private final UploadedDocRagService uploadedDocRagService;
     private final ObjectMapper objectMapper;
     private final AuthorizationContextHolder authorizationContextHolder;
+    private final String chatDeployment;
 
     public ChatAgentService(
             ChatClient chatClient,
             McpTools bugTools,
             UploadedDocRagService uploadedDocRagService,
             ObjectMapper objectMapper,
-            AuthorizationContextHolder authorizationContextHolder
+            AuthorizationContextHolder authorizationContextHolder,
+            @Value("${spring.ai.openai.chat.microsoft-deployment-name}") String chatDeployment
     ) {
         this.chatClient = chatClient;
         this.bugTools = bugTools;
         this.uploadedDocRagService = uploadedDocRagService;
         this.objectMapper = objectMapper;
         this.authorizationContextHolder = authorizationContextHolder;
+        this.chatDeployment = chatDeployment;
     }
 
-    private AzureOpenAiChatOptions buildO4MiniAnswerOptions() {
-        return AzureOpenAiChatOptions.builder()
+    private OpenAiChatOptions buildO4MiniAnswerOptions() {
+        return OpenAiChatOptions.builder()
+                .model(chatDeployment)
+                .deploymentName(chatDeployment)
                 .maxCompletionTokens(2000)
                 .build();
     }
 
-    private AzureOpenAiChatOptions buildO4MiniCheckerOptions() {
-        return AzureOpenAiChatOptions.builder()
+    private OpenAiChatOptions buildO4MiniCheckerOptions() {
+        return OpenAiChatOptions.builder()
+                .model(chatDeployment)
+                .deploymentName(chatDeployment)
                 .maxCompletionTokens(600)
                 .build();
     }
@@ -58,14 +65,10 @@ public class ChatAgentService {
             String safeQuestion = sanitizePromptText(questionBlock);
             String out = generator.apply(safeQuestion);
             return out == null ? "" : out;
-        } catch (HttpResponseException e) {
+        } catch (RuntimeException e) {
             if (isAzureContentFilterError(e)) {
                 throw new ContentFilterTriggeredException("Azure content filter triggered", e);
             }
-            e.printStackTrace();
-            throw e;
-        } catch (RuntimeException e) {
-            e.printStackTrace();
             throw e;
         }
     }
@@ -753,14 +756,14 @@ public class ChatAgentService {
                 try {
                     return safe(
                             chatClient.prompt()
-                                    .options(answerOptions)
+                                    .options(answerOptions.mutate())
                                     .system(system + "\n\n" + attachmentRules)
                                     .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, convId))
                                     .user(userWithContext)
                                     .call()
                                     .content()
                     );
-                } catch (HttpResponseException e) {
+                } catch (RuntimeException e) {
                     if (isAzureContentFilterError(e)) {
                         String fallbackQuestion = buildSafeRetryQuestion(questionBlock);
 
@@ -774,7 +777,7 @@ public class ChatAgentService {
 
                         return safe(
                                 chatClient.prompt()
-                                        .options(answerOptions)
+                                        .options(answerOptions.mutate())
                                         .system("""
                                                 Answer only from ATTACHED_CONTEXT.
                                                 If not found, reply exactly:
@@ -799,7 +802,7 @@ public class ChatAgentService {
             try {
                 return safe(
                         chatClient.prompt()
-                                .options(answerOptions)
+                                .options(answerOptions.mutate())
                                 .system(system)
                                 .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, convId))
                                 .tools(bugTools)
@@ -807,13 +810,13 @@ public class ChatAgentService {
                                 .call()
                                 .content()
                 );
-            } catch (HttpResponseException e) {
+            } catch (RuntimeException e) {
                 if (isAzureContentFilterError(e)) {
                     String fallbackQuestion = buildSafeRetryQuestion(questionBlock);
 
                     return safe(
                             chatClient.prompt()
-                                    .options(answerOptions)
+                                    .options(answerOptions.mutate())
                                     .system("""
                                             You are a QA DevOps assistant for NC-QA.
                                             Always use english language for the response.
@@ -944,32 +947,19 @@ public class ChatAgentService {
         return context.substring(0, 5000);
     }
 
-    private boolean isAzureContentFilterError(HttpResponseException e) {
-        if (e == null) return false;
-
-        String msg = safe(e.getMessage()).toLowerCase(Locale.ROOT);
-
-        if (msg.contains("content_filter")) return true;
-        if (msg.contains("responsibleaipolicyviolation")) return true;
-        if (msg.contains("\"code\":\"content_filter\"")) return true;
-        if (msg.contains("prompt triggering")) return true;
-        if (msg.contains("filtered due to the prompt")) return true;
-
-        try {
-            String body =
-                    safe(e.getResponse() != null
-                            ? e.getResponse().getBodyAsString().block()
-                            : "");
-
-            String lower = body.toLowerCase(Locale.ROOT);
-
-            return lower.contains("content_filter")
-                    || lower.contains("responsibleaipolicyviolation")
-                    || lower.contains("prompt triggering")
-                    || lower.contains("filtered due to the prompt");
-        } catch (Exception ignore) {
-            return false;
+    private boolean isAzureContentFilterError(Throwable exception) {
+        // Spring AI 2 uses the OpenAI Java SDK; its errors may be wrapped
+        // in RuntimeExceptions rather than Azure HttpResponseExceptions.
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            String message = safe(cause.getMessage()).toLowerCase(Locale.ROOT);
+            if (message.contains("content_filter")
+                    || message.contains("responsibleaipolicyviolation")
+                    || message.contains("prompt triggering")
+                    || message.contains("filtered due to the prompt")) {
+                return true;
+            }
         }
+        return false;
     }
 
     private String generateWithChecker(
@@ -1086,7 +1076,7 @@ public class ChatAgentService {
         try {
             raw = safe(
                     chatClient.prompt()
-                            .options(checkOptions)
+                            .options(checkOptions.mutate())
                             .system(checkerSystem)
                             .user(payload)
                             .call()

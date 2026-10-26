@@ -1,11 +1,7 @@
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin;
 const TASKS_API_DEFAULT = `${BASE_URL}/api/tasks`;
 
 async function readErrorBody(response) {
@@ -17,29 +13,19 @@ async function readErrorBody(response) {
   }
 }
 
-async function fetchJsonWithAuth(url, token, signal, retried = false) {
-  const backendApiToken = await resolveBackendApiToken(token, "tasks");
+async function fetchJsonWithAuth(url, signal) {
 
   const response = await fetch(url.toString(), {
     method: "GET",
     credentials: "include",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendApiToken}`,
     },
     signal,
   });
 
   if (response.status === 401) {
     const text = await readErrorBody(response);
-
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(text, "tasks");
   }
@@ -54,12 +40,7 @@ async function fetchJsonWithAuth(url, token, signal, retried = false) {
   if (!response.ok) {
     const text = await readErrorBody(response);
 
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-
-      if (freshToken) {
-        return fetchJsonWithAuth(url, freshToken, signal, true);
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
 
       throw createUnauthorizedSessionError(text, "tasks");
     }
@@ -103,5 +84,5 @@ export async function fetchTasks(
     url.searchParams.set("buildName", safeBuildName);
   }
 
-  return fetchJsonWithAuth(url, token, signal);
+  return fetchJsonWithAuth(url, signal);
 }

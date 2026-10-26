@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8080").replace(/\/+$/, "");
+const API_BASE_URL = (window.location.origin || "http://localhost:8080").replace(/\/+$/, "");
 export const RECENT_BUILD_RELEASE_EVENT = "qa-portal:recent-build-release";
 
 export default function AzureDevOpsUpdateNotifier({ className = "" }) {
@@ -10,10 +10,7 @@ export default function AzureDevOpsUpdateNotifier({ className = "" }) {
     const eventSource = new EventSource(
       `${API_BASE_URL}/api/webhooks/azure-devops/stream`
     );
-
-    eventSource.addEventListener("connected", function (event) {
-      console.log("SSE connected:", event.data);
-    });
+ 
 
     eventSource.addEventListener("azure-devops-workitem", function (event) {
       try {

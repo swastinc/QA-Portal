@@ -14,11 +14,10 @@ import BuildHistory from "./BuildHistory";
 import ReleaseBuildSection from "./ReleaseBuildSection";
 import AIInsights from "./AIInsights";
 import {
-  getBackendApiTokenAsync,
-  getMsalAccount,
-  validateSessionOrLogout,
-  msalInstance,
-} from "../config/msalConfig";
+  requireSession,
+  getSessionAccount,
+  logout,
+} from "../config/authSession";
 import DevManager from "./DevManager";
 import QAEngineer from "./QAEngineer";
 import KnowledgeSection from "./KnowledgeSection";
@@ -46,7 +45,7 @@ import {
 import { fetchProjects as fetchProjectsApi } from "../api/fetchProjects";
 import { loadCache, saveCache } from "../config/storage";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = window.location.origin;
 const PROJECT_INIT_TIMEOUT_MS = 90000;
 const PROJECTS_CACHE_PREFIX = "qa-portal:projects";
 const PROJECTS_FOCUS_REFRESH_INTERVAL_MS = 30000;
@@ -170,20 +169,17 @@ export default function HomePage() {
     (state) => state.auth
   );
 
-  // MSAL account
-  const account = getMsalAccount();
+  // Profile returned by the authenticated server session.
+  const account = getSessionAccount();
   const accountEmail = account?.username;
 
-  // Use Redux email if present; otherwise fallback to MSAL email
+  // Use Redux email if present; otherwise use the server profile.
   const effectiveEmail = useMemo(
     () => email || accountEmail || "",
     [email, accountEmail]
   );
 
-  const profilePictureUrl = useMemo(
-    () => account?.idTokenClaims?.picture || "",
-    [account]
-  );
+  const profilePictureUrl = "";
 
   const truncatedEmail = useMemo(() => {
     const value = String(effectiveEmail || "").trim();
@@ -221,9 +217,8 @@ export default function HomePage() {
   const [buildType, setBuildType] = useState("");
   const [releasedBy, setReleasedBy] = useState("");
 
-  // This is no longer an ADO token.
-  // It is only the backend API access token.
-  const [backendApiToken, setBackendApiToken] = useState("");
+  // UI readiness; authentication is enforced by the shared server session.
+  const [sessionReady, setSessionReady] = useState(false);
 
   const selectedBuildOption = useMemo(() => {
     const selectedVersion = String(build || "").trim();
@@ -272,7 +267,7 @@ export default function HomePage() {
   const selectorsLoading =
     projectsLoading ||
     buildsLoading ||
-    (Boolean(backendApiToken) && !projectsError && !projectsReady) ||
+    (Boolean(sessionReady) && !projectsError && !projectsReady) ||
     (Boolean(project) && !projectsError && buildsReadyForProject !== project);
   const selectorLoadingMessage = projectsLoading || !projectsReady
     ? "Fetching project list..."
@@ -366,36 +361,14 @@ export default function HomePage() {
 
   /* =========================================================
      2) BACKEND API TOKEN HELPERS
-     IMPORTANT:
-     - Frontend does NOT request Azure DevOps token.
-     - Frontend does NOT request Graph token.
-     - Frontend only sends backend API token to Spring Boot.
-     - Backend uses OBO to get ADO / Graph token.
+     The browser uses a shared HttpOnly server session.
   ========================================================= */
-  async function getBackendToken() {
-    const token = await getBackendApiTokenAsync();
-
-    if (!token) {
-      throw new Error("BACKEND_API_TOKEN_NOT_AVAILABLE");
-    }
-
-    return token;
+  async function requireBackendSession() {
+    return requireSession();
   }
 
-  async function fetchProjects(tokenOverride = "") {
-    const backendApiToken = tokenOverride || await getBackendToken();
-    let resolvedToken = backendApiToken;
-
-    const projects = await fetchProjectsApi(undefined, backendApiToken, {
-      onResolvedToken: (nextToken) => {
-        resolvedToken = nextToken;
-      },
-    });
-
-    return {
-      projects,
-      token: resolvedToken,
-    };
+  async function fetchProjects() {
+    return fetchProjectsApi();
   }
 
   function applyProjectsData(projects, { persist = false } = {}) {
@@ -427,12 +400,13 @@ export default function HomePage() {
     return fetchedProjects;
   }
 
-  async function initializeProjects() {
+  async function initializeProjects(isCancelled) {
     setProjectsLoading(true);
     setProjectsReady(false);
     setProjectsError("");
-    const token = await getBackendToken();
-    setBackendApiToken(token);
+    await requireBackendSession();
+    if (isCancelled()) return;
+    setSessionReady(true);
 
     const cachedProjectsEntry = loadCache(projectsCacheKey);
     const cachedProjects = cachedProjectsEntry?.projects;
@@ -441,12 +415,13 @@ export default function HomePage() {
       applyProjectsData(cachedProjects);
     }
 
-    const { projects, token: resolvedToken } = await withTimeout(
-      fetchProjects(token),
+    const projects = await withTimeout(
+      fetchProjects(),
       PROJECT_INIT_TIMEOUT_MS,
       "Project list request timed out. Please refresh or sign in again."
     );
-    setBackendApiToken(resolvedToken || token);
+    if (isCancelled()) return;
+    setSessionReady(true);
     applyProjectsData(projects, { persist: true });
 
     return projects;
@@ -462,13 +437,8 @@ export default function HomePage() {
 
     (async () => {
       try {
-        const isValidSession = await validateSessionOrLogout();
-
-        if (!isValidSession || cancelled) {
-          return;
-        }
-
-        await initializeProjects();
+        // ProtectedRoute checked the backend session before loading projects.
+        await initializeProjects(() => cancelled);
       } catch (e) {
         if (!cancelled) {
           const cachedProjectsEntry = loadCache(projectsCacheKey);
@@ -509,7 +479,7 @@ export default function HomePage() {
   // Refresh when the user returns to the portal so manager dropdowns do not
   // stay pinned to the project list captured at login.
   useEffect(() => {
-    if (!accountEmail || !backendApiToken) return;
+    if (!accountEmail || !sessionReady) return;
 
     let cancelled = false;
 
@@ -523,10 +493,10 @@ export default function HomePage() {
       lastProjectsRefreshRef.current = now;
 
       try {
-        const { projects, token: resolvedToken } = await fetchProjects(backendApiToken);
+        const projects = await fetchProjects();
         if (cancelled) return;
 
-        setBackendApiToken(resolvedToken || backendApiToken);
+        setSessionReady(true);
         applyProjectsData(projects, { persist: true });
         setProjectsError("");
       } catch (error) {
@@ -544,7 +514,7 @@ export default function HomePage() {
       window.removeEventListener("focus", refreshProjectsOnReturn);
       document.removeEventListener("visibilitychange", refreshProjectsOnReturn);
     };
-  }, [accountEmail, backendApiToken, projectsCacheKey]);
+  }, [accountEmail, sessionReady, projectsCacheKey]);
 
   /* =========================================================
      4) INIT USER + QA OPTIONS
@@ -588,9 +558,9 @@ export default function HomePage() {
           const current = localStorage.getItem("user");
           const next = JSON.stringify(userPayload);
 
-          if (current !== next) {
-            localStorage.setItem("user", next);
-          }
+          // if (current !== next) {
+          //   localStorage.setItem("user", next);
+          // }
 
           if (!isAuthenticated || !email || !role) {
             dispatch(setUser(userPayload));
@@ -633,7 +603,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!backendApiToken) {
+    if (!sessionReady) {
       return;
     }
 
@@ -679,7 +649,7 @@ export default function HomePage() {
     (async () => {
       try {
         const data = await fetchFinalBuilds(project, {
-          authToken: backendApiToken,
+          sessionStatus: sessionReady,
         });
 
         const records = Array.isArray(data)
@@ -737,7 +707,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [project, backendApiToken, projectsReady]);
+  }, [project, sessionReady, projectsReady]);
 
   useEffect(() => {
     if (!buildName || buildName === "__NO_BUILDS__") {
@@ -788,7 +758,7 @@ export default function HomePage() {
      6) FETCH BUILD DETAILS
   ========================================================= */
   useEffect(() => {
-    if (!backendApiToken) {
+    if (!sessionReady) {
       return;
     }
 
@@ -857,7 +827,7 @@ export default function HomePage() {
     (async () => {
       try {
         const resp2 = await getBuildById(resolvedBuildRecordId, {
-          authToken: backendApiToken,
+          sessionStatus: sessionReady,
           signal: controller.signal,
         });
         const data2 = resp2?.data ?? resp2;
@@ -895,7 +865,7 @@ export default function HomePage() {
   }, [
     typeof project === "string" ? project : project?.id || project?._id || "",
     typeof build === "string" ? build : build?.value || build?.id || build?._id || "",
-    backendApiToken,
+    sessionReady,
     buildOptions,
   ]);
 
@@ -951,13 +921,10 @@ export default function HomePage() {
     setManualDownloading(true);
 
     try {
-      const token = await getBackendToken();
+      await requireBackendSession();
       const response = await fetch(`${BASE_URL}/api/files/download-docx`, {
         method: "GET",
         credentials: "include",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
       });
 
       if (!response.ok) {
@@ -994,17 +961,9 @@ export default function HomePage() {
   };
   const handleLogout = async () => {
     try {
-      const acc = msalInstance.getActiveAccount();
-
-      localStorage.clear();
-      sessionStorage.clear();
-
-      await msalInstance.logoutRedirect({
-        account: acc,
-        postLogoutRedirectUri: "/",
-      });
-    } catch (err) {
-      console.error("Logout failed", err);
+      await logout();
+    } catch {
+      console.error("Logout failed");
     }
   };
 
@@ -1116,7 +1075,7 @@ export default function HomePage() {
     );
   };
 
-  const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+  const BASE_URL = window.location.origin || "http://localhost:8080";
 
   const normalizeBuildApprovalIds = (items = []) => {
     if (!Array.isArray(items)) return [];
@@ -1310,8 +1269,7 @@ export default function HomePage() {
     setNotifError("");
     try {
       const list = await fetchNotifications(effectiveEmail);
-      console.log("nitifiqtion", list);
-      setNotifications(Array.isArray(list) ? list : []);
+       setNotifications(Array.isArray(list) ? list : []);
     } catch (err) {
       if (isUnauthorizedError(err)) return;
       console.error("Notification fetch failed:", err);
@@ -1853,7 +1811,7 @@ export default function HomePage() {
                   ) : (
                     <div className="px-3 pt-2 text-[11px] text-gray-500 leading-tight">
                       <div className="mb-2 h-px bg-gray-200" />
-                      © 2026 NathCorp Inc · Version 2.0.0
+                      © 2026 NathCorp Inc · Version 2.1.0
                     </div>
                   )}
                 </div>
@@ -2185,7 +2143,7 @@ export default function HomePage() {
             {mountedTabs["Dashboard"] && (
               <div className={activeTab === "Dashboard" ? "block" : "hidden"}>
                 <Dashboard
-                  backendApiToken={backendApiToken}
+                  sessionReady={sessionReady}
                   project={project}
                   build={build}
                   buildName={buildName}
@@ -2259,7 +2217,7 @@ export default function HomePage() {
                   project={project}
                   buildName={buildName}
                   tag={build}
-                  apiBaseUrl={import.meta.env.VITE_API_BASE_URL}
+                  apiBaseUrl={window.location.origin}
                   projectOptions={projectList}
                   buildNameOptions={buildNameOptions}
                   versionOptions={buildOptions}

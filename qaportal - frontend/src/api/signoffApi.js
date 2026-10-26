@@ -1,43 +1,27 @@
-// src/api/signoffApi.js
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+// src/api/signoffApi.js
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE_URL = window.location.origin;
 const ENDPOINT = "/api/signoff";
 const USERS_QA_PRIVILEGED = "/api/users/qaprivileged";
 
 function stripHelperOptions(opts = {}) {
-  const {
-    base,
-    token,
-    authToken,
-    ...requestOptions
-  } = opts;
+  const { base: _base, ...requestOptions } = opts;
 
   return requestOptions;
 }
 
 /** internal helper */
 async function request(
-  url,
-  { signal, headers, token, authToken, ...init } = {},
-  retried = false
+  url, { signal, headers, ...init } = {}
 ) {
-  const backendToken = await resolveBackendApiToken(
-    token || authToken,
-    "signoff"
-  );
 
   const finalHeaders = {
     Accept: "application/json",
     ...(init.body && !(init.body instanceof FormData)
       ? { "Content-Type": "application/json" }
       : {}),
-    Authorization: `Bearer ${backendToken}`,
     ...(headers || {}),
   };
 
@@ -51,21 +35,6 @@ async function request(
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     if (res.status === 401) {
-      if (!retried) {
-        const freshToken = await getFreshBackendApiToken();
-        if (freshToken) {
-          return request(
-            url,
-            {
-              signal,
-              headers,
-              token: freshToken,
-              ...init,
-            },
-            true
-          );
-        }
-      }
 
       throw createUnauthorizedSessionError(
         text || "Unauthorized. Please sign in again.",
@@ -73,20 +42,7 @@ async function request(
       );
     }
 
-    if (!retried && isUnauthorizedPayloadMessage(text)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return request(
-          url,
-          {
-            signal,
-            headers,
-            token: freshToken,
-            ...init,
-          },
-          true
-        );
-      }
+    if (isUnauthorizedPayloadMessage(text)) {
 
       throw createUnauthorizedSessionError(text, "signoff");
     }
@@ -141,14 +97,12 @@ function normalizeSignoffUpdate(payload = {}) {
   return normalizeSignoffRequest(payload);
 }
 
-
-
 export async function getAllSignoffs(opts = {}) {
   const requestOptions = stripHelperOptions(opts);
   return request(`${BASE_URL}${ENDPOINT}`, {
     method: "GET",
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -159,7 +113,7 @@ export async function getSignoffById(id, opts = {}) {
   return request(`${BASE_URL}${ENDPOINT}/${enc}`, {
     method: "GET",
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -173,7 +127,7 @@ export async function approveSignoffById(id, { note } = {}, opts = {}) {
   return request(`${BASE_URL}${ENDPOINT}/approveSignOffs?${params.toString()}`, {
     method: "POST",
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -187,7 +141,7 @@ export async function rejectSignoffById(id, { note } = {}, opts = {}) {
   return request(`${BASE_URL}${ENDPOINT}/rejectSignOffs?${params.toString()}`, {
     method: "POST",
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -196,7 +150,7 @@ export async function fetchQAPrivilegedNamesAndRoles(opts = {}) {
   const res = await request(`${BASE_URL}${USERS_QA_PRIVILEGED}`, {
     method: "GET",
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
   const users = res;
 
@@ -220,7 +174,6 @@ export async function fetchQAPrivilegedNamesAndRoles(opts = {}) {
 //   });
 // }
 
-
 export async function getAllSignoffsPendingApproval(opts = {}) {
   const requestOptions = stripHelperOptions(opts);
   return request(`${BASE_URL}${ENDPOINT}/getPendingSignOffs`, {
@@ -230,11 +183,9 @@ export async function getAllSignoffsPendingApproval(opts = {}) {
       ...(requestOptions.headers || {}),
     },
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
-
-
 
 export async function saveSignoff(requestBody = {}, opts = {}) {
   const body = normalizeSignoffRequest(requestBody);
@@ -248,7 +199,7 @@ export async function saveSignoff(requestBody = {}, opts = {}) {
     method: "POST",
     body: JSON.stringify(body),
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -267,7 +218,7 @@ export async function sendSignoffNotification(payload = {}, opts = {}) {
       link: payload.link || payload.signOffPdfLink || "",
     }),
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -282,7 +233,7 @@ export async function updateSignoff(id, requestBody = {}, opts = {}) {
     method: "PUT",
     body: JSON.stringify(body),
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }
 
@@ -295,6 +246,6 @@ export async function getSignoffOverview(project, opts = {}) {
   return request(`${BASE_URL}${ENDPOINT}/overview?${params.toString()}`, {
     method: "GET",
     ...requestOptions,
-    token: opts.token || opts.authToken,
+    token: opts.token || opts.sessionStatus,
   });
 }

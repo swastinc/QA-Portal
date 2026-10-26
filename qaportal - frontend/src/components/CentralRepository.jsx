@@ -169,7 +169,7 @@ function isExternal(href) {
 
 export default function CentralRepository({
   projectName,
-  backendApiToken,
+  sessionReady,
   initialLinks = null,
   onSave,
 }) {
@@ -202,15 +202,15 @@ export default function CentralRepository({
 
       setLinks(getDefaultLinks(projectName));
 
-      if (!hasText(backendApiToken)) {
-        setError("Unable to load central repository. Missing backend API token.");
+      if (!sessionReady) {
+        setError("Unable to load central repository. Please sign in again.");
         return;
       }
 
       try {
         setLoading(true);
 
-        const repo = await getCentralRepoByProject(projectName, backendApiToken);
+        const repo = await getCentralRepoByProject(projectName, sessionReady);
 
         if (ignore) return;
 
@@ -233,7 +233,7 @@ export default function CentralRepository({
     return () => {
       ignore = true;
     };
-  }, [projectName, backendApiToken]);
+  }, [projectName, sessionReady]);
 
   function startEdit(item) {
     setError("");
@@ -313,8 +313,8 @@ export default function CentralRepository({
         throw new Error("Project name is required");
       }
 
-      if (!hasText(backendApiToken)) {
-        throw new Error("Missing backend API token");
+      if (!sessionReady) {
+        throw new Error("Please sign in again.");
       }
 
       const partial = buildPartialPayload(key, nextLabel, nextHref);
@@ -331,7 +331,7 @@ export default function CentralRepository({
       const saved = await updateCentralRepoPartial(
         projectName,
         partial,
-        backendApiToken
+        sessionReady
       );
 
       setLinks(mapRepoToLinks(saved, projectName));

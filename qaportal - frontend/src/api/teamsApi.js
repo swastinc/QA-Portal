@@ -1,25 +1,20 @@
-// src/api/teamsApi.js
-import {
-  createUnauthorizedSessionError,
-  getFreshBackendApiToken,
-  isUnauthorizedPayloadMessage,
-  resolveBackendApiToken,
-} from "./backendAuth";
 
-const BASE = import.meta.env.VITE_API_BASE_URL;
+// src/api/teamsApi.js
+import { createUnauthorizedSessionError, isUnauthorizedPayloadMessage } from "./backendAuth";
+
+const BASE = window.location.origin;
 
 async function readText(response) {
   return response.text().catch(() => "");
 }
 
-async function apiRequest(path, init = {}, token, retried = false) {
-  const backendToken = await resolveBackendApiToken(token, "teams");
+async function apiRequest(path, init = {}) {
+
   const res = await fetch(`${BASE}${path}`, {
     credentials: "include",
     ...init,
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${backendToken}`,
       ...(init.headers || {}),
     },
   });
@@ -35,22 +30,12 @@ async function apiRequest(path, init = {}, token, retried = false) {
     `Request failed (${res.status})`;
 
   if (res.status === 401) {
-    if (!retried) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return apiRequest(path, init, freshToken, true);
-      }
-    }
 
     throw createUnauthorizedSessionError(message, "teams");
   }
 
   if (!res.ok) {
-    if (!retried && isUnauthorizedPayloadMessage(message)) {
-      const freshToken = await getFreshBackendApiToken();
-      if (freshToken) {
-        return apiRequest(path, init, freshToken, true);
-      }
+    if (isUnauthorizedPayloadMessage(message)) {
 
       throw createUnauthorizedSessionError(message, "teams");
     }
@@ -63,49 +48,28 @@ async function apiRequest(path, init = {}, token, retried = false) {
   return payload;
 }
 
-export async function sendTeamsMessage({
-  teamId,
-  channelId,
-  projectId,
-  remarks,
-  token,
-  authToken,
-}) {
+export async function sendTeamsMessage({ teamId, channelId, projectId, remarks }) {
   return apiRequest(
-    "/api/teams/sendMessage",
-    {
+    "/api/teams/sendMessage", {
       method: "POST",
       headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
+        "Content-Type": "application/json",
         Accept: "text/plain",
       },
-      body: new URLSearchParams({ teamId, channelId, projectId, remarks }).toString(),
-    },
-    token || authToken
+      body: JSON.stringify({ teamId, channelId, projectId, remarks }),
+    }
   );
 }
 
-export async function sendSignOffTeamsMessage({
-  teamId,
-  channelId,
-  project,
-  version,
-  completedBy,
-  dateChanged,
-  signOffPdfLink,
-  remarks,
-  token,
-  authToken,
-}) {
+export async function sendSignOffTeamsMessage({ teamId, channelId, project, version, completedBy, dateChanged, signOffPdfLink, remarks }) {
   return apiRequest(
-    "/api/teams/sendSignOffMessage",
-    {
+    "/api/teams/sendSignOffMessage", {
       method: "POST",
       headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
+        "Content-Type": "application/json",
         Accept: "text/plain",
       },
-      body: new URLSearchParams({
+      body: JSON.stringify({
         teamId,
         channelId,
         project,
@@ -115,11 +79,10 @@ export async function sendSignOffTeamsMessage({
         signOffPdfLink,
         remarks,
       }).toString(),
-    },
-    token || authToken
+    }
   );
 }
 
-export async function getAllTeamsWithChannels(opts = {}) {
-  return apiRequest("/api/teams/allchannels", { method: "GET" }, opts.token || opts.authToken);
+export async function getAllTeamsWithChannels() {
+  return apiRequest("/api/teams/allchannels", { method: "GET" });
 }

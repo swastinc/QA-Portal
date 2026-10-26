@@ -1,69 +1,52 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { useIsAuthenticated, useMsal } from "@azure/msal-react";
-import { InteractionStatus } from "@azure/msal-browser";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ensureActiveAccount,
+  initializeSession,
   loginWithRedirect,
-} from "../config/msalConfig";
+  getPendingLoginReason,
+} from "../config/authSession";
 import qaPortalLoginLogo from "/ncassurelogo.png";
  
 const ncLogo = "/nc-logo.png";
- 
+
+function loginReason() {
+  const reason = new URLSearchParams(window.location.search).get("reason");
+  const pending = getPendingLoginReason();
+  if (reason === "manual_logout" || pending === "manual_logout") return "manual_logout";
+  if (reason === "session_expired" || pending === "session_expired") {
+    return "session_expired";
+  }
+  return null;
+}
+
 export default function LoginPage() {
-  const { inProgress } = useMsal();
-  const isAuthenticated = useIsAuthenticated();
   const navigate = useNavigate();
- 
-  const isForcedRelogin = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("reason") === "session_expired";
-  }, []);
  
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [sessionMessage, setSessionMessage] = useState("");
  
-  const isMsalBusy = useMemo(() => {
-    return (
-      inProgress === InteractionStatus.Startup ||
-      inProgress === InteractionStatus.Login ||
-      inProgress === InteractionStatus.Logout ||
-      inProgress === InteractionStatus.HandleRedirect ||
-      inProgress === InteractionStatus.AcquireToken ||
-      inProgress === InteractionStatus.SsoSilent
-    );
-  }, [inProgress]);
- 
-  const isCompletingRedirect =
-    inProgress === InteractionStatus.Startup ||
-    inProgress === InteractionStatus.HandleRedirect;
+  const [checkingSession, setCheckingSession] = useState(true);
  
   useEffect(() => {
     document.title = "Login | QA Portal";
   }, []);
  
   useEffect(() => {
-    if (inProgress !== InteractionStatus.None) {
-      return;
+    if (loginReason()) {
+      setCheckingSession(false);
+      return undefined;
     }
- 
-    if (isForcedRelogin) {
-      return;
-    }
- 
-    const account = ensureActiveAccount();
- 
-    if (isAuthenticated && account) {
-      navigate("/home", { replace: true });
-    }
-  }, [isAuthenticated, inProgress, isForcedRelogin, navigate]);
- 
-  useEffect(() => {
-    if (inProgress === InteractionStatus.None) {
-      setLoading(false);
-    }
-  }, [inProgress]);
+    let cancelled = false;
+    initializeSession({ force: true }).then((account) => {
+      if (!cancelled && account) navigate("/home", { replace: true });
+    }).catch(() => {
+      if (!cancelled) setError("Unable to reach the server. Please try again.");
+    }).finally(() => {
+      if (!cancelled) setCheckingSession(false);
+    });
+    return () => { cancelled = true; };
+  }, [navigate]);
  
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -75,7 +58,7 @@ export default function LoginPage() {
   }, []);
  
   const handleClick = async () => {
-    if (loading || isMsalBusy) {
+    if (loading || checkingSession) {
       return;
     }
  
@@ -84,11 +67,9 @@ export default function LoginPage() {
       setSessionMessage("");
       setLoading(true);
  
-      await loginWithRedirect();
-    } catch (e) {
-      console.error("MSAL redirect login failed:", e);
- 
-      setError(e?.message || "Sign-in failed. Please try again.");
+      loginWithRedirect(loginReason());
+    } catch {
+      setError("Sign-in failed. Please try again.");
       setLoading(false);
     }
   };
@@ -376,7 +357,7 @@ export default function LoginPage() {
                   </div>
                 )}
  
-                {isCompletingRedirect ? (
+                {checkingSession ? (
                   <div className="mt-8 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700">
                     Completing sign-in, please wait...
                   </div>
@@ -384,16 +365,16 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={handleClick}
-                    disabled={loading || isMsalBusy}
-                    aria-busy={loading || isMsalBusy}
+                    disabled={loading || checkingSession}
+                    aria-busy={loading || checkingSession}
                     className={`mt-8 inline-flex w-full items-center justify-center gap-3 rounded-md bg-[#1557e7] px-5 py-3.5 text-sm font-semibold text-white shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
-                      loading || isMsalBusy
+                      loading || checkingSession
                         ? "cursor-not-allowed bg-blue-300"
                         : "cursor-pointer hover:bg-[#0f4dd2]"
                     }`}
                   >
                     <span>
-                      {loading || isMsalBusy ? "Signing in..." : "Sign in"}
+                      {loading || checkingSession ? "Signing in..." : "Sign in"}
                     </span>
                   </button>
                 )}
@@ -413,4 +394,3 @@ export default function LoginPage() {
     </div>
   );
 }
- 

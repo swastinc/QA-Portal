@@ -1,5 +1,7 @@
 package com.nathcorp.QAPortal.controller;
 
+import com.azure.core.credential.AccessToken;
+import com.azure.core.credential.TokenCredential;
 import com.microsoft.graph.models.BodyType;
 import com.microsoft.graph.models.ChatMessage;
 import com.microsoft.graph.models.ItemBody;
@@ -13,11 +15,11 @@ import com.nathcorp.QAPortal.service.TeamsMessageService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -26,20 +28,17 @@ import java.util.Map;
 public class TeamsController {
 
     private final TeamsMessageService teamsMessageService;
-    private final GraphServiceClient client;
     private final BuildHistoryService buildHistoryService;
     private final OboTokenService tokenStore;
     private final ActivityLogService logService;
 
     public TeamsController(
             TeamsMessageService teamsMessageService,
-            GraphServiceClient client,
             BuildHistoryService buildHistoryService,
             OboTokenService tokenStore,
             ActivityLogService logService
     ) {
         this.teamsMessageService = teamsMessageService;
-        this.client = client;
         this.buildHistoryService = buildHistoryService;
         this.tokenStore = tokenStore;
         this.logService = logService;
@@ -55,9 +54,8 @@ public class TeamsController {
             String authorizationHeader
     ) {
 
-        validateAuthorization(authorizationHeader);
-
-        var teams = client.me().joinedTeams().get().getValue();
+        String validAuthorizationHeader = validateAuthorization(authorizationHeader);
+        var teams = graphClientFor(validAuthorizationHeader).me().joinedTeams().get().getValue();
 
         return ResponseEntity.ok(
                 Map.of(
@@ -81,6 +79,7 @@ public class TeamsController {
 
         String validAuthorizationHeader =
                 validateAuthorization(authorizationHeader);
+        GraphServiceClient client = graphClientFor(validAuthorizationHeader);
 
         String currentUserEmail =
                 getCurrentUserEmail(validAuthorizationHeader);
@@ -210,6 +209,7 @@ public class TeamsController {
 
         String validAuthorizationHeader =
                 validateAuthorization(authorizationHeader);
+        GraphServiceClient client = graphClientFor(validAuthorizationHeader);
 
         String currentUserEmail =
                 getCurrentUserEmail(validAuthorizationHeader);
@@ -299,10 +299,10 @@ public class TeamsController {
             String authorizationHeader
     ) {
 
-        validateAuthorization(authorizationHeader);
+        String validAuthorizationHeader = validateAuthorization(authorizationHeader);
 
         List<TeamWithChannelsResponse> data =
-                teamsMessageService.getAllTeamsWithChannels();
+                teamsMessageService.getAllTeamsWithChannels(graphClientFor(validAuthorizationHeader));
 
         return ResponseEntity.ok(data);
     }
@@ -311,6 +311,13 @@ public class TeamsController {
             String authorizationHeader
     ) {
         return tokenStore.requireAuthorizationHeader(authorizationHeader);
+    }
+
+    private GraphServiceClient graphClientFor(String authorizationHeader) {
+        String graphToken = tokenStore.getGraphAccessToken(authorizationHeader);
+        TokenCredential credential = context ->
+                Mono.just(new AccessToken(graphToken, OffsetDateTime.now().plusMinutes(30)));
+        return new GraphServiceClient(credential, new String[]{"https://graph.microsoft.com/.default"});
     }
 
     private static String esc(String s) {
