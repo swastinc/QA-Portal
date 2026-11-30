@@ -79,7 +79,11 @@ public class BuildController {
     ) {
         CurrentUserContext currentUser = resolveCurrentUser(authorizationHeader);
 
-        String type = userType.get("userType");
+        User caller = userService.getUserByEmail(currentUser.email());
+        String type = caller == null ? null : caller.getRole();
+        if (!"DEVENGINEER".equalsIgnoreCase(type) && !"ADMIN".equalsIgnoreCase(type)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         if ("DEVENGINEER".equalsIgnoreCase(type)) {
 
@@ -159,6 +163,14 @@ public class BuildController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader
     ) {
         validateToken(authorizationHeader);
+        String callerEmail = tokenStore.getUserEmailOrFallback(authorizationHeader);
+        User caller = userService.getUserByEmail(callerEmail);
+        if (caller != null && "DEVMANAGER".equalsIgnoreCase(caller.getRole())
+                && (request.getTestingStatus() != null || request.getQaAssignee() != null
+                || request.getQaAssigneeEmail() != null || request.getBuildAssignDate() != null
+                || request.getTestCompletionDate() != null)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         BuildDto updated = service.updateBuild(projectId, request);
         return ResponseEntity.ok(updated);
@@ -264,7 +276,14 @@ public class BuildController {
     ) {
         validateToken(authorizationHeader);
 
-        User user = userService.getUserByEmail(devManagerEmail);
+        String callerEmail = tokenStore.getUserEmailOrFallback(authorizationHeader);
+        User caller = userService.getUserByEmail(callerEmail);
+        if (caller == null || (!"ADMIN".equalsIgnoreCase(caller.getRole())
+                && (!"DEVMANAGER".equalsIgnoreCase(caller.getRole())
+                || !callerEmail.equalsIgnoreCase(devManagerEmail)))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        User user = caller;
 
         Iterable<BuildDto> it;
 

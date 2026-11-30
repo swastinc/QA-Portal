@@ -1,25 +1,109 @@
-
+<?xml version="1.0" encoding="UTF-8"?>
 <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.4.xsd">
-
+    <!-- Exact versions only; review on upgrade. CVE-2020-29582 is not suppressed. -->
+    <suppress>
+        <notes><![CDATA[False positive: Affects azure-security-keyvault-keys below 4.10.6, absent from the checked tree; not these unrelated Azure artifacts. https://github.com/advisories/GHSA-97jf-46m3-8953]]></notes>
+        <packageUrl regex="false">pkg:maven/com.azure/azure-core@1.56.1</packageUrl>
+        <cve>CVE-2026-33117</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Affects azure-security-keyvault-keys below 4.10.6, absent from the checked tree; not these unrelated Azure artifacts. https://github.com/advisories/GHSA-97jf-46m3-8953]]></notes>
+        <packageUrl regex="false">pkg:maven/com.azure/azure-core-http-netty@1.16.1</packageUrl>
+        <cve>CVE-2026-33117</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Affects azure-security-keyvault-keys below 4.10.6, absent from the checked tree; not these unrelated Azure artifacts. https://github.com/advisories/GHSA-97jf-46m3-8953]]></notes>
+        <packageUrl regex="false">pkg:maven/com.azure/azure-identity@1.18.0</packageUrl>
+        <cve>CVE-2026-33117</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Affects azure-security-keyvault-keys below 4.10.6, absent from the checked tree; not these unrelated Azure artifacts. https://github.com/advisories/GHSA-97jf-46m3-8953]]></notes>
+        <packageUrl regex="false">pkg:maven/com.azure/azure-json@1.5.0</packageUrl>
+        <cve>CVE-2026-33117</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Affects Kotlin Gradle build-cache tooling, not these standard-library artifacts. This application uses Maven without Kotlin Gradle tooling. https://github.com/advisories/GHSA-r937-wjx7-w2jp]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.3.21</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Affects Kotlin Gradle build-cache tooling, not these standard-library artifacts. This application uses Maven without Kotlin Gradle tooling. https://github.com/advisories/GHSA-r937-wjx7-w2jp]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-stdlib-common@1.9.10</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Java azure-identity was patched in 1.12.2 and msal4j in 1.15.1; these versions are newer. Other platform version ranges do not apply. https://github.com/advisories/GHSA-m5vv-6r4h-3vj9]]></notes>
+        <packageUrl regex="false">pkg:maven/com.azure/azure-identity@1.18.0</packageUrl>
+        <cve>CVE-2024-35255</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Java azure-identity was patched in 1.12.2 and msal4j in 1.15.1; these versions are newer. Other platform version ranges do not apply. https://github.com/advisories/GHSA-m5vv-6r4h-3vj9]]></notes>
+        <packageUrl regex="false">pkg:maven/com.microsoft.azure/msal4j@1.26.0</packageUrl>
+        <cve>CVE-2024-35255</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[False positive: Affects npm @opentelemetry/core below 2.8.0, not this Java artifact. Does not suppress JavaScript findings. https://github.com/open-telemetry/opentelemetry-js/security/advisories/GHSA-8988-4f7v-96qf]]></notes>
+        <packageUrl regex="false">pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0</packageUrl>
+        <cve>CVE-2026-54285</cve>
+    </suppress>
     <suppress>
         <notes><![CDATA[
-            False positive: CVE-2020-29582.
-
-            This vulnerability affects Kotlin versions
-            before 1.4.21.
-
-            Kotlin 1.9.25 is not affected.
-
-            Suppressed artifacts:
-            - kotlin-stdlib:1.9.25
-            - kotlin-stdlib-jdk7:1.9.25
-            - kotlin-stdlib-jdk8:1.9.25
-            - kotlin-stdlib-common:1.9.25
+            False positive: CVE-2023-36415 affects Java azure-identity below 1.10.2.
+            The resolved Java version 1.18.0 is already patched for this CVE.
+            The JavaScript threshold 3.3.1 does not apply to this Maven artifact.
+            https://msrc.microsoft.com/update-guide/vulnerability/CVE-2023-36415
         ]]></notes>
-
-        <packageUrl regex="true">^pkg:maven/org\.jetbrains\.kotlin/kotlin-stdlib(-common|-jdk7|-jdk8)?@1\.9\.25$</packageUrl>
-
-        <cve>CVE-2020-29582</cve>
+        <packageUrl regex="false">pkg:maven/com.azure/azure-identity@1.18.0</packageUrl>
+        <cve>CVE-2023-36415</cve>
     </suppress>
-
+    <suppress>
+        <notes><![CDATA[
+            False positive: CVE-2026-53914 affects Kotlin Gradle build-cache tooling,
+            not the kotlin-reflect runtime library. This application uses Maven
+            without Kotlin Gradle tooling. Verified against the report's artifact identifier.
+            https://github.com/advisories/GHSA-r937-wjx7-w2jp
+        ]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-reflect@2.3.21</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[
+            False positive: CVE-2026-54285 affects JavaScript npm @opentelemetry/core
+            below 2.8.0, not Java opentelemetry-common. Verified against the report's
+            artifact identifier. This rule does not suppress JavaScript findings.
+            https://github.com/open-telemetry/opentelemetry-js/security/advisories/GHSA-8988-4f7v-96qf
+        ]]></notes>
+        <packageUrl regex="false">pkg:maven/io.opentelemetry/opentelemetry-common@1.62.0</packageUrl>
+        <cve>CVE-2026-54285</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[
+            False positive: CVE-2026-53914 affects Kotlin Gradle build-cache tooling,
+            not this JDK compatibility runtime artifact. This application builds
+            with Maven without Kotlin Gradle tooling.
+            https://github.com/advisories/GHSA-r937-wjx7-w2jp
+        ]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-stdlib-jdk7@2.3.21</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[
+            False positive: CVE-2026-53914 affects Kotlin Gradle build-cache tooling,
+            not this JDK compatibility runtime artifact. This application builds
+            with Maven without Kotlin Gradle tooling.
+            https://github.com/advisories/GHSA-r937-wjx7-w2jp
+        ]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-stdlib-jdk8@2.3.21</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[
+            False positive: CVE-2026-54285 affects JavaScript npm @opentelemetry/core
+            below 2.8.0, not Java opentelemetry-context. The report incorrectly matches
+            this Maven artifact to the Node.js product. Does not suppress JavaScript findings.
+            https://github.com/open-telemetry/opentelemetry-js/security/advisories/GHSA-8988-4f7v-96qf
+        ]]></notes>
+        <packageUrl regex="false">pkg:maven/io.opentelemetry/opentelemetry-context@1.62.0</packageUrl>
+        <cve>CVE-2026-54285</cve>
+    </suppress>
 </suppressions>

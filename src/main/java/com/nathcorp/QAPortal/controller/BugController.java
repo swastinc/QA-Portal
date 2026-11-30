@@ -78,13 +78,13 @@ public class BugController {
             @RequestParam(required = false) String tag
     ) {
         BugFeatureSummaryResponse response =
-                bugService.getAiTrends(
+                com.nathcorp.QAPortal.service.AiQuotaService.forReport(() -> bugService.getAiTrends(
                         authorizationHeader,
                         organization,
                         project,
                         tag,
                         buildName
-                );
+                ));
 
         return ResponseEntity.ok(response);
     }

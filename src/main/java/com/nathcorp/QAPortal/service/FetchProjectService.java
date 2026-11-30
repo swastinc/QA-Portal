@@ -53,6 +53,7 @@ public class FetchProjectService {
     private final String projectsUrl;
     private final String subscriptionsUrl;
     private final String webhookTargetUrl;
+    private final String webhookSecret;
     private final String webhookEventType;
     private final boolean autoCreateWebhooks;
 
@@ -70,6 +71,9 @@ public class FetchProjectService {
 
             @Value("${azure.webhooks.target-url}")
             String webhookTargetUrl,
+
+            @Value("${qaportal.webhook.secret}")
+            String webhookSecret,
 
             @Value("${azure.webhooks.event-type:workitem.created}")
             String webhookEventType,
@@ -96,6 +100,7 @@ public class FetchProjectService {
                 webhookTargetUrl,
                 "azure.webhooks.target-url"
         );
+        this.webhookSecret = requireConfiguration(webhookSecret, "qaportal.webhook.secret");
 
         this.webhookEventType = requireConfiguration(
                 webhookEventType,
@@ -568,6 +573,7 @@ public class FetchProjectService {
                 "url",
                 webhookTargetUrl
         );
+        consumerInputs.put("httpHeaders", "X-QAPortal-Webhook-Secret:" + webhookSecret);
 
         Map<String, Object> requestBody =
                 new LinkedHashMap<>();

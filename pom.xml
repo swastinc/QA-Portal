@@ -41,7 +41,6 @@
 
         <!-- Document processing -->
         <pdfbox.version>3.0.8</pdfbox.version>
-        <poi.version>5.5.1</poi.version>
         <tika.version>3.3.3</tika.version>
 
         <!-- Transitive dependency security updates -->
@@ -52,6 +51,15 @@
 
     <dependencyManagement>
         <dependencies>
+
+            <!-- Align Kotlin runtime dependencies. -->
+            <dependency>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-bom</artifactId>
+                <version>2.3.21</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
 
             <!-- Spring AI BOM -->
             <dependency>
@@ -158,6 +166,11 @@
 
         <!-- Spring AI OpenAI -->
         <dependency>
+            <groupId>com.knuddels</groupId>
+            <artifactId>jtokkit</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-model-openai</artifactId>
         </dependency>
@@ -173,13 +186,6 @@
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
             <version>${pdfbox.version}</version>
-        </dependency>
-
-        <!-- Apache POI -->
-        <dependency>
-            <groupId>org.apache.poi</groupId>
-            <artifactId>poi-ooxml</artifactId>
-            <version>${poi.version}</version>
         </dependency>
 
         <!-- Apache Tika Core -->
@@ -216,6 +222,13 @@
             <groupId>com.microsoft.graph</groupId>
             <artifactId>microsoft-graph</artifactId>
             <version>${microsoft-graph.version}</version>
+            <exclusions>
+                <!-- Legacy common metadata from Okio; JVM runtime uses kotlin-stdlib. -->
+                <exclusion>
+                    <groupId>org.jetbrains.kotlin</groupId>
+                    <artifactId>kotlin-stdlib-common</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- Azure Identity -->
@@ -271,6 +284,32 @@
                     <release>${java.version}</release>
                     <parameters>true</parameters>
                 </configuration>
+            </plugin>
+
+            <!-- Dependency vulnerability scan; 12.2.2 avoids the 13.0.0 keyless NVD update bug. -->
+            <plugin>
+                <groupId>org.owasp</groupId>
+                <artifactId>dependency-check-maven</artifactId>
+                <version>12.2.2</version>
+                <configuration>
+                    <format>HTML</format>
+                    <failBuildOnCVSS>7</failBuildOnCVSS>
+                    <failOnError>true</failOnError>
+                    <suppressionFiles>
+                        <suppressionFile>${project.basedir}/dependency-check-suppressions.xml</suppressionFile>
+                    </suppressionFiles>
+                    <nvdApiDelay>8000</nvdApiDelay>
+                    <dataDirectory>${project.build.directory}/dependency-check-data-12</dataDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>dependency-vulnerability-scan</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
 
         </plugins>

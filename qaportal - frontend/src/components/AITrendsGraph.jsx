@@ -1,3 +1,4 @@
+import AiUsageNotice from "./AiUsageNotice";
 // AITrendsGraphs.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -330,7 +331,9 @@ export default function AITrendsGraph({
               );
             }
 
-            const error = new Error(txt || `AI Trends request failed (${res.status})`);
+            let message = "AI trends are temporarily unavailable. Please try again.";
+            try { message = JSON.parse(txt).message || message; } catch { /* Use safe fallback. */ }
+            const error = new Error(message);
             error.status = res.status;
             throw error;
           }
@@ -339,10 +342,12 @@ export default function AITrendsGraph({
         }
 
         const json = await requestWithSession();
+        window.dispatchEvent(new Event("ai-usage-changed"));
 
         if (!active) return;
         setApiSummary(json);
       } catch (e) {
+        window.dispatchEvent(new Event("ai-usage-changed"));
         if (e?.name === "AbortError") return;
         if (!active) return;
         setApiError(e?.message || "Failed to fetch AI trends");
@@ -352,8 +357,10 @@ export default function AITrendsGraph({
       }
     }
 
-    run();
+    // Avoid duplicate billable requests during React StrictMode's effect replay.
+    const start = setTimeout(run, 0);
     return () => {
+      clearTimeout(start);
       active = false;
       controller.abort();
     };
@@ -495,6 +502,7 @@ export default function AITrendsGraph({
           </div>
         </div>
 
+        <AiUsageNotice />
         {/* API error */}
         {apiError && (
           <div className="shrink-0 border-b bg-red-50 px-5 py-3 text-sm text-red-700">

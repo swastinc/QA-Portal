@@ -17,6 +17,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class FetchProjectServiceTests {
@@ -50,6 +51,7 @@ class FetchProjectServiceTests {
                 .andRespond(withSuccess("{\"value\":[]}", MediaType.APPLICATION_JSON));
         server.expect(requestTo("https://ado.example/subscriptions"))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.consumerInputs.httpHeaders").value("X-QAPortal-Webhook-Secret:test-webhook-secret"))
                 .andRespond(withSuccess("{\"id\":\"subscription-id\"}", MediaType.APPLICATION_JSON));
 
         FetchProjectService service = new FetchProjectService(
@@ -60,6 +62,7 @@ class FetchProjectServiceTests {
                 "https://ado.example/projects",
                 "https://ado.example/subscriptions",
                 "https://portal.example/webhook",
+                "test-webhook-secret",
                 "workitem.created",
                 true
         );

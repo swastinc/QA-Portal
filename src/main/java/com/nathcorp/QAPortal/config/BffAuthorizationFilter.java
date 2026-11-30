@@ -24,13 +24,13 @@ import java.util.Set;
  */
 public final class BffAuthorizationFilter extends OncePerRequestFilter {
     private final OAuth2AuthorizedClientManager clients;
-    private final boolean secure;
+    private final SessionContextGuard sessionGuard;
     private static final Set<String> PRIVATE_HEADERS = Set.of(
             "authorization", "x-authorization", "x-access-token", "x-graph-access-token");
 
-    public BffAuthorizationFilter(OAuth2AuthorizedClientManager clients, boolean secure) {
+    public BffAuthorizationFilter(OAuth2AuthorizedClientManager clients, SessionContextGuard sessionGuard) {
         this.clients = clients;
-        this.secure = secure;
+        this.sessionGuard = sessionGuard;
     }
 
     @Override
@@ -58,20 +58,15 @@ public final class BffAuthorizationFilter extends OncePerRequestFilter {
                         attributes.put(HttpServletResponse.class.getName(), response);
                     }).build());
         } catch (OAuth2AuthorizationException ex) {
-            // No exception details or tokens are returned to the browser.
-            if (request.getSession(false) != null) request.getSession(false).invalidate();
-            LoginPromptCookie.set(response, "login", secure);
-            LoginPromptCookie.clearSessionCookie(response, secure);
-            response.setStatus(401);
-            response.setContentType("application/json");
-            response.getWriter().write("{\"message\":\"Your session has expired. Please sign in again.\"}");
+            sessionGuard.revoke(request, response, "token_refresh_failed");
             return;
         }
         if (client == null || client.getAccessToken() == null) {
-            if (request.getSession(false) != null) request.getSession(false).invalidate();
-            LoginPromptCookie.set(response, "login", secure);
-            LoginPromptCookie.clearSessionCookie(response, secure);
-            response.sendError(401);
+            sessionGuard.revoke(request, response, "token_missing");
+            return;
+        }
+        if (!SessionContextGuard.owns(principal, client)) {
+            sessionGuard.revoke(request, response, "token_owner_mismatch");
             return;
         }
         String authorization = "Bearer " + client.getAccessToken().getTokenValue();

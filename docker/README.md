@@ -67,3 +67,52 @@ configuration. Java serves the frontend and API on port 8080. Direct visits
 and refreshes of `/`, `/login`, `/home`, and `/auth/callback` load the React app.
 The entrypoint runs Java as the container's main process so Docker shutdown
 signals reach it directly.
+
+
+AI limits and deployment: set `spring.ai.openai.chat.microsoft-deployment-name`
+(to `gpt-6-luna`), `spring.ai.openai.base-url` (to the Azure resource root,
+`https://qaportallatest-res.cognitiveservices.azure.com`), and the matching API key
+through your existing environment/property mappings. The shared adapter calls
+`/openai/responses?api-version=2025-04-01-preview`; embedding configuration remains
+separate. No environment or properties files are changed by this implementation.
+
+Chat and orchestration share 10 model calls per authenticated user per India
+calendar day. Each tool follow-up, orchestration batch, and attempted provider call
+counts; failed calls are not refunded. A user action can consume multiple calls.
+Usage persists in the `AiDailyUsage` Cosmos container (partition key `/id`, TTL
+172800 seconds), created on first use. The application needs container creation
+permission, or provision this container with those settings before deployment.
+Storage failures block model calls rather than bypassing the quota.
+
+Azure DevOps webhook startup requires `QAPORTAL_WEBHOOK_SECRET` and
+`QAPORTAL_WEBHOOK_ALLOWED_CIDRS` (comma-separated CIDR ranges). Configure the
+secret and source ranges before starting the application; a missing or blank
+value stops startup. `/actuator/health` includes a
+`webhookConfiguration` check when startup succeeds. Configure the
+CIDRs for the actual immediate peer seen by the Java server and enforce the
+AzureDevOps service tag or Microsoft's published service-hook ranges at the
+public ingress. Do not trust client-supplied forwarded IP headers. The hook
+accepts the shared credential in `X-QAPortal-Webhook-Secret`; the old `secret`
+query parameter remains supported for existing subscriptions. Set
+`AZURE_DEVOPS_WEBHOOK_URL` to the hook URL without a secret in the URL when using
+the header. The hook rejects duplicate event IDs and events older than 24 hours.
+The replay cache is per process; keep a single instance until a shared replay
+store is added. Azure DevOps service hooks do not generate HMAC request signatures,
+so native direct deliveries use the shared credential over HTTPS. A signed-body
+requirement needs an intermediate signing gateway and a separate integration.
+
+Webhook JSON is limited to 256 KiB by default; override
+`qaportal.webhook.max-payload-bytes` to change the byte limit. The limit also
+applies when Content-Length is missing or incorrect. Invalid event structures,
+types, duplicate JSON keys, trailing JSON, and unsafe control characters return
+400; oversized bodies return 413. Parsing limits nesting to 64 levels and strings
+to 64 KiB characters. Only validated work-item events reach SSE subscribers.
+Typed envelopes follow the [Azure DevOps event formats](https://learn.microsoft.com/en-us/azure/devops/service-hooks/events?view=azure-devops),
+including optional project names, dynamic work-item fields, and rich text.
+Rich text remains JSON data; consumers must escape it if rendering it as HTML.
+
+Each call has a conservative 3,000-token input budget: o200k tokenization of the
+serialized messages and tool schemas plus 256 tokens reserved for framing.
+Oversized context is rejected before spending quota. Output is capped at 500 tokens;
+incomplete structured results are rejected. Chat text is capped at 3,000 characters.
+SharePoint embedding indexing is separate from this generative-model call quota.

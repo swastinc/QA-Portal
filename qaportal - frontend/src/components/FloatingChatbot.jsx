@@ -1,7 +1,9 @@
 // src/components/FloatingChatbot.jsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Plus } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import AiUsageNotice from "./AiUsageNotice";
 import remarkGfm from "remark-gfm";
 
 function getAssistantDisplayText(raw) {
@@ -51,13 +53,6 @@ export default function FloatingChatbot({ organization, project, role }) {
 
   const listRef = useRef(null);
   const inputRef = useRef(null);
-  const fileInputRef = useRef(null);
-
-  const [attachments, setAttachments] = useState([]);
-  // each: { id, name, status: "uploading"|"ready"|"error", error?: string }
-
-  const [isUploadingFile, setIsUploadingFile] = useState(false);
-
   const [autoScroll, setAutoScroll] = useState(true);
   const [size, setSize] = useState({ w: 360, h: 460 });
 
@@ -80,96 +75,15 @@ export default function FloatingChatbot({ organization, project, role }) {
   };
 
   // ✅ Stable session id
-  const sessionId = useMemo(() => {
+  const [sessionId, setSessionId] = useState(() => {
     const key = "qa_chat_session_id";
     let id = localStorage.getItem(key);
     if (!id) {
-      id = (crypto?.randomUUID?.() || `sess_${Date.now()}_${Math.random()}`).toString();
+      id = (crypto?.randomUUID?.() || `sess_${Date.now()}_${Math.random().toString(36).slice(2)}`).toString();
       localStorage.setItem(key, id);
     }
     return id;
-  }, []);
-
-  const openFilePicker = () => fileInputRef.current?.click();
-
-  const removeAttachment = (id) => {
-    setAttachments((p) => p.filter((a) => a.id !== id));
-    inputRef.current?.focus();
-  };
-
-  const uploadFile = async (file) => {
-    if (!file) return;
-
-    // NOTE: backend supports pdf/docx/text. .doc is NOT supported unless you add Tika.
-    const tempId = crypto?.randomUUID?.() || `tmp_${Date.now()}`;
-
-    setAttachments((p) => [...p, { id: tempId, name: file.name, status: "uploading" }]);
-    setIsUploadingFile(true);
-
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("sessionId", sessionId);
-
-      // optional if you want these later (not required)
-      // fd.append("project", project ?? "");
-      // fd.append("organization", organization ?? "");
-
-      const resp = await fetch(`${API_BASE}/api/chat/upload`, {
-        method: "POST",
-        body: fd,
-      });
-
-      if (!resp.ok) {
-        const t = await resp.text().catch(() => "");
-        throw new Error(`Upload failed (HTTP ${resp.status}) ${t}`);
-      }
-
-      const json = await resp.json();
-      // expected: { fileId: "...", fileName: "..." }
-
-      if (!json?.fileId) {
-        throw new Error("Upload response missing fileId");
-      }
-
-      setAttachments((p) =>
-        p.map((a) =>
-          a.id === tempId
-            ? { id: json.fileId, name: json.fileName || file.name, status: "ready" }
-            : a
-        )
-      );
-
-      setMessages((p) => [
-        ...p,
-        { from: "bot", text: `✅ Attached: **${json.fileName || file.name}**. Now ask your question.` },
-      ]);
-    } catch (e) {
-      setAttachments((p) =>
-        p.map((a) =>
-          a.id === tempId ? { ...a, status: "error", error: e?.message || "Upload error" } : a
-        )
-      );
-      setMessages((p) => [
-        ...p,
-        { from: "bot", text: `⚠️ File upload error: ${e?.message || "Unknown"}` },
-      ]);
-    } finally {
-      setIsUploadingFile(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      inputRef.current?.focus();
-    }
-  };
-
-  const onPickFiles = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = ""; // allow reselect same file
-    for (const f of files) {
-      // sequential upload (simple + safe)
-      // you can parallelize later if needed
-      await uploadFile(f);
-    }
-  };
+  });
 
   const canSend = useMemo(() => !!input.trim() && !isSending, [input, isSending]);
 
@@ -210,7 +124,7 @@ export default function FloatingChatbot({ organization, project, role }) {
 
   const sendMessage = async () => {
     const msg = input.trim();
-    if (!msg || isSending) return;
+    if (!msg || isSending || msg.length > 3000) return;
 
     inputRef.current?.focus();
 
@@ -221,11 +135,6 @@ export default function FloatingChatbot({ organization, project, role }) {
     inputRef.current?.focus();
 
     try {
-      // ✅ ONLY ready fileIds
-      const fileIds = attachments
-        .filter((a) => a.status === "ready")
-        .map((a) => a.id);
-
       const resp = await fetch(`${API_BASE}/api/chat`, {
         method: "POST",
         headers: {
@@ -235,7 +144,6 @@ export default function FloatingChatbot({ organization, project, role }) {
           message: msg,
           sessionId,
           role,      // ✅ include role
-          fileIds,   // ✅ include attachments
           // org/project optional (if you later want)
           // organization,
           // project,
@@ -243,8 +151,8 @@ export default function FloatingChatbot({ organization, project, role }) {
       });
 
       if (!resp.ok) {
-        const errText = await resp.text().catch(() => "");
-        throw new Error(`HTTP ${resp.status} ${errText}`);
+        const error = await resp.json().catch(() => ({}));
+        throw new Error(error.message || "Chat is temporarily unavailable. Please try again.");
       }
 
       const data = await resp.json();
@@ -257,6 +165,7 @@ export default function FloatingChatbot({ organization, project, role }) {
       ]);
     } finally {
       setIsSending(false);
+      window.dispatchEvent(new Event("ai-usage-changed"));
       inputRef.current?.focus();
     }
   };
@@ -398,6 +307,20 @@ export default function FloatingChatbot({ organization, project, role }) {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isSending}
+                    className="h-9 w-9 cursor-pointer rounded-xl bg-white/10 hover:bg-white/15 ring-1 ring-white/20 transition flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                    aria-label="New chat"
+                    title="New chat. Daily usage is not reset."
+                    onClick={() => {
+                      const id = crypto.randomUUID();
+                      localStorage.setItem("qa_chat_session_id", id);
+                      setSessionId(id);
+                      setMessages([{ from: "bot", text: "New chat started. Your daily usage stays the same." }]);
+                      setInput("");
+                    }}
+                  ><Plus size={20} aria-hidden="true" /></button>
                   <div className="relative group">
                     <button
                       onClick={toggleMaximize}
@@ -438,6 +361,7 @@ export default function FloatingChatbot({ organization, project, role }) {
               </div>
             </div>
 
+            <AiUsageNotice />
             <div
               ref={listRef}
               onScroll={handleScroll}
@@ -527,70 +451,13 @@ export default function FloatingChatbot({ organization, project, role }) {
             )}
 
             <div className="border-t bg-white px-3 py-3">
-              {/* Attachments chips */}
-              {attachments.length > 0 && (
-                <div className="mb-2 flex flex-wrap gap-2">
-                  {attachments.map((a) => (
-                    <div
-                      key={a.id}
-                      className={[
-                        "flex items-center gap-2 rounded-xl border px-2 py-1 text-xs",
-                        a.status === "ready" ? "bg-gray-50" : "",
-                        a.status === "uploading" ? "bg-indigo-50 border-indigo-200" : "",
-                        a.status === "error" ? "bg-red-50 border-red-200" : "",
-                      ].join(" ")}
-                      title={a.error || a.name}
-                    >
-                      <span className="max-w-[180px] truncate">{a.name}</span>
-                      {a.status === "uploading" && <span className="text-indigo-600">Uploading…</span>}
-                      {a.status === "error" && <span className="text-red-600">Error</span>}
-
-                      <button
-                        type="button"
-                        className="h-5 w-5 rounded-md hover:bg-black/5 flex items-center justify-center"
-                        onClick={() => removeAttachment(a.id)}
-                        title="Remove"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
               <div className="flex items-end gap-2">
-                {/* Hidden file input */}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  accept=".pdf,.txt,.md,.docx"
-                  multiple
-                  onChange={onPickFiles}
-                />
-
-                {/* Plus button */}
-                <button
-                  type="button"
-                  onClick={openFilePicker}
-                  disabled={isUploadingFile}
-                  className={[
-                    "h-10 w-10 rounded-xl border flex items-center justify-center transition active:scale-[0.98]",
-                    isUploadingFile ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-white hover:bg-gray-50",
-                  ].join(" ")}
-                  title="Attach file"
-                  aria-label="Attach file"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                </button>
-
                 <textarea
                   ref={inputRef}
                   value={input}
                   placeholder="Type a message…"
                   rows={1}
+                  maxLength={3000}
                   onChange={(e) => {
                     setInput(e.target.value);
                     autoGrow(e.target);
@@ -622,7 +489,7 @@ export default function FloatingChatbot({ organization, project, role }) {
               </div>
 
               <div className="mt-2 text-[11px] text-gray-500 flex items-center justify-between">
-                <span className="text-gray-400">Enter ↵ to send • Shift+Enter for new line</span>
+                <span className="text-gray-400">{Math.max(0, 3000 - input.length).toLocaleString("en-US")} characters remaining</span>
               </div>
             </div>
 

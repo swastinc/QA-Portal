@@ -21,6 +21,26 @@ import java.time.LocalDateTime;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler({org.springframework.web.bind.MethodArgumentNotValidException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class})
+    public ResponseEntity<java.util.Map<String, Object>> handleInvalidRequestBody() {
+        return ResponseEntity.badRequest().body(java.util.Map.of(
+                "status", 400, "message", "Invalid request fields."));
+    }
+
+    @ExceptionHandler(com.nathcorp.QAPortal.service.AiPolicyException.class)
+    public ResponseEntity<java.util.Map<String, Object>> handleAiPolicy(
+            com.nathcorp.QAPortal.service.AiPolicyException ex) {
+        var response = ResponseEntity.status(ex.getStatusCode()).header("Cache-Control", "no-store");
+        if (ex.getStatusCode().value() == 429) {
+            var zone = com.nathcorp.QAPortal.service.AiQuotaService.ZONE;
+            var reset = java.time.LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant();
+            response.header("Retry-After", String.valueOf(Math.max(1,
+                    java.time.Duration.between(java.time.Instant.now(), reset).getSeconds())));
+        }
+        return response.body(java.util.Map.of("message", ex.getReason(), "status", ex.getStatusCode().value()));
+    }
+
     private static final Logger log =
             LoggerFactory.getLogger(GlobalExceptionHandler.class);
 

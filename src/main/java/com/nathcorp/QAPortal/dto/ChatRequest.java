@@ -1,22 +1,10 @@
 // src/main/java/com/nathcorp/QAPortal/dto/ChatRequest.java
 package com.nathcorp.QAPortal.dto;
 
-import java.util.List;
-
 public class ChatRequest {
     private String message;
     private String sessionId;
     private String role;
-    private List<String> fileIds;
-
-
-    public List<String> getFileIds() {
-        return fileIds;
-    }
-
-    public void setFileIds(List<String> fileIds) {
-        this.fileIds = fileIds;
-    }
 
     public String getRole() {
         return role;

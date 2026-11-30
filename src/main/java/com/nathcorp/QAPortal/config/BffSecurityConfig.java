@@ -26,6 +26,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
+import com.nathcorp.QAPortal.service.UserService;
 import org.springframework.security.web.csrf.CsrfException;
 
 @Configuration
@@ -56,14 +57,32 @@ public class BffSecurityConfig {
     }
 
     @Bean
+    PortalRoleAuthorizationManager portalRoleAuthorizationManager(UserService users,
+            com.nathcorp.QAPortal.service.ActivityLogService audit) {
+        return new PortalRoleAuthorizationManager(users, audit);
+    }
+
+    @Bean
+    ApiRateLimitFilter.Limits apiRateLimits(
+            @Value("${qaportal.rate-limit.user-per-minute:120}") int user,
+            @Value("${qaportal.rate-limit.ip-per-minute:600}") int ip,
+            @Value("${qaportal.rate-limit.login-per-minute:10}") int login,
+            @Value("${qaportal.rate-limit.download-per-minute:10}") int download,
+            @Value("${qaportal.rate-limit.max-keys:10000}") int maxKeys) {
+        return new ApiRateLimitFilter.Limits(user, ip, login, download, maxKeys);
+    }
+
+    @Bean
     SecurityFilterChain bffSecurity(HttpSecurity http, ClientRegistrationRepository registrations,
             HttpSessionOAuth2AuthorizedClientRepository clients,
             OAuth2AuthorizedClientManager manager,
-            OidcUserService users,
+            OidcUserService users, PortalRoleAuthorizationManager roles, ApiRateLimitFilter.Limits rateLimits,
+            org.springframework.beans.factory.ObjectProvider<io.micrometer.core.instrument.MeterRegistry> metrics,
             @Value("${app.auth.public-base-url:http://localhost:5173}") String publicBaseUrl,
             @Value("${app.auth.post-logout-redirect-uri:}") String postLogoutRedirectUri,
             @Value("${server.servlet.session.cookie.secure:true}") boolean secure) throws Exception {
         String portalUrl = publicBaseUrl.replaceAll("/+$", "");
+        var sessionGuard = new SessionContextGuard(secure, clients, metrics.getIfAvailable());
         var defaultResolver = new DefaultOAuth2AuthorizationRequestResolver(registrations,
                 "/oauth2/authorization");
         defaultResolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
@@ -98,9 +117,12 @@ public class BffSecurityConfig {
                                 "/oauth2/**", "/login/oauth2/**").permitAll()
                         // Service hooks use their own shared-secret validation, never a browser session.
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/azure-devops/events").permitAll()
-                        .requestMatchers("/api/**").authenticated()
+                        .requestMatchers("/api/auth/logout").authenticated()
+                        .requestMatchers("/api/**").access(roles)
                         .anyRequest().permitAll())
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/webhooks/azure-devops/events"))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(request ->
+                        "POST".equals(request.getMethod()) &&
+                                "/api/webhooks/azure-devops/events".equals(request.getServletPath())))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
                 .oauth2Login(login -> login.loginPage("/login")
                         .userInfoEndpoint(info -> info.oidcUserService(users))
@@ -108,6 +130,7 @@ public class BffSecurityConfig {
                                 .authorizationRequestRepository(new LoginAuthorizationRequestRepository(secure)))
                         .authorizedClientRepository(clients)
                         .successHandler((request, response, authentication) -> {
+                            if (!sessionGuard.bind(request, response, authentication)) return;
                             LoginPromptCookie.clear(response, secure);
                             // A same-origin document starts a new navigation after the cross-site callback,
                             // so the Strict session cookie is sent on /home.
@@ -120,18 +143,9 @@ public class BffSecurityConfig {
                         .failureHandler((request, response, exception) -> {
                             // Never log the exception text: provider responses may contain credentials,
                             // authorization codes or claims. Only allowlisted error identifiers are logged.
-                            String error = "authentication_failed";
-                            String entraCode = "none";
-                            if (exception instanceof OAuth2AuthenticationException oauth) {
-                                String code = oauth.getError().getErrorCode();
-                                if (code != null && code.matches("[a-zA-Z0-9_]{1,80}")) error = code;
-                                String description = oauth.getError().getDescription();
-                                if (description != null) {
-                                    var match = java.util.regex.Pattern.compile("AADSTS[0-9]{4,10}").matcher(description);
-                                    if (match.find()) entraCode = match.group();
-                                }
-                            }
-                            log.warn("BFF sign-in failed: error={}, entraCode={}. Check the Web callback URI, client credential, API scope and consent.", error, entraCode);
+                            var details = describeLoginFailure(exception);
+                            log.warn("BFF sign-in failed: error={}, entraCode={}, cause={}, httpStatus={}",
+                                    details.error(), details.entraCode(), details.cause(), details.httpStatus());
                             response.setHeader("Cache-Control", "no-store");
                             response.sendRedirect(portalUrl + "/login?reason=sign_in_failed");
                         }))
@@ -150,6 +164,7 @@ public class BffSecurityConfig {
                                     : "{\"message\":\"Request denied.\"}");
                         }))
                 .logout(logout -> logout.logoutUrl("/api/auth/logout")
+                        .addLogoutHandler((request, response, authentication) -> sessionGuard.clearCookie(response))
                         .invalidateHttpSession(true).clearAuthentication(true).deleteCookies("QA_SESSION")
                         .logoutSuccessHandler((request, response, authentication) -> {
                             response.setHeader("Cache-Control", "no-store");
@@ -161,7 +176,45 @@ public class BffSecurityConfig {
                                 oidcLogout.onLogoutSuccess(request, response, authentication);
                             }
                         }))
-                .addFilterAfter(new BffAuthorizationFilter(manager, secure), AuthorizationFilter.class);
+                .addFilterBefore(new ApiRateLimitFilter(rateLimits), org.springframework.security.web.csrf.CsrfFilter.class)
+                .addFilterBefore(sessionGuard, org.springframework.security.web.csrf.CsrfFilter.class)
+                .addFilterAfter(new BffAuthorizationFilter(manager, sessionGuard), AuthorizationFilter.class);
         return http.build();
     }
+
+    // Keep diagnostics useful without logging token responses, credentials or authorization codes.
+    static LoginFailureDetails describeLoginFailure(Throwable exception) {
+        String error = "authentication_failed", entraCode = "none", cause = "unknown";
+        int httpStatus = 0;
+        var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+        for (Throwable current = exception; current != null && visited.size() < 16 && visited.add(current);
+                current = current.getCause()) {
+            cause = current.getClass().getSimpleName();
+            if (!cause.matches("[a-zA-Z0-9_]{1,100}")) cause = "unknown";
+            org.springframework.security.oauth2.core.OAuth2Error oauthError = null;
+            if (current instanceof OAuth2AuthenticationException oauth) oauthError = oauth.getError();
+            if (current instanceof org.springframework.security.oauth2.core.OAuth2AuthorizationException oauth)
+                oauthError = oauth.getError();
+            if (oauthError != null) {
+                String code = oauthError.getErrorCode();
+                if (code != null && code.matches("[a-zA-Z0-9_]{1,80}")) error = code;
+                entraCode = findEntraCode(oauthError.getDescription(), entraCode);
+            }
+            entraCode = findEntraCode(current.getMessage(), entraCode);
+            if (current instanceof org.springframework.web.client.RestClientResponseException response) {
+                httpStatus = response.getStatusCode().value();
+                entraCode = findEntraCode(response.getResponseBodyAsString(), entraCode);
+            }
+        }
+        return new LoginFailureDetails(error, entraCode, cause, httpStatus);
+    }
+
+    private static String findEntraCode(String text, String fallback) {
+        if (text == null) return fallback;
+        var match = java.util.regex.Pattern.compile("\\bAADSTS[0-9]{4,10}\\b")
+                .matcher(text.substring(0, Math.min(text.length(), 16384)));
+        return match.find() ? match.group() : fallback;
+    }
+
+    record LoginFailureDetails(String error, String entraCode, String cause, int httpStatus) {}
 }

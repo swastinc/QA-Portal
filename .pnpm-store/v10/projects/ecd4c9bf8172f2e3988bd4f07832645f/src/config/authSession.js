@@ -1,3 +1,4 @@
+import { verifyLegacyAuthCleanup } from "./legacyAuthCleanup.js";
 // Only a user profile and a CSRF request token are held in JS memory.
 const sessionFetch = window.fetch.bind(window);
 let account = null;
@@ -19,21 +20,10 @@ export function getPendingLoginReason() {
   }
 }
 
-// Remove credentials left behind by the former browser MSAL implementation.
-for (const storageName of ["sessionStorage", "localStorage"]) {
-  try {
-    const storage = window[storageName];
-    for (const key of Object.keys(storage)) {
-      if (key.startsWith("msal.") || /-(accesstoken[^-]*|idtoken|refreshtoken)-/i.test(key)
-          || /^qa_portal_(tab_active|last_signed_in|last_active|sso_|manual_login|cross_tab_auth)/.test(key)
-          || key === "user" || key === "isAuthenticated") storage.removeItem(key);
-    }
-  } catch {
-    // Browser storage is optional for the BFF session.
-  }
-}
+verifyLegacyAuthCleanup();
 
 export function clearSession() {
+  verifyLegacyAuthCleanup();
   account = null;
   csrf = null;
   initialized = false;

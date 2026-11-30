@@ -25,11 +25,13 @@ public class FileDownloadController {
 
         Resource resource = new UrlResource(filePath.toUri());
 
-        if (!resource.exists() || !resource.isReadable()) {
+        if (!Files.isRegularFile(filePath) || !resource.isReadable()) {
             return ResponseEntity.notFound().build();
         }
 
         return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("X-Content-Type-Options", "nosniff")
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"" + resource.getFilename() + "\""

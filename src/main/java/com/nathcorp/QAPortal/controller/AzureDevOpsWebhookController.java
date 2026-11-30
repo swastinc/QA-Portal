@@ -1,12 +1,28 @@
 package com.nathcorp.QAPortal.controller;
 
 import com.nathcorp.QAPortal.service.AzureDevOpsWebhookEventPublisher;
+import com.nathcorp.QAPortal.config.WebhookRequestVerifier;
+import com.nathcorp.QAPortal.dto.AzureDevOpsWebhookEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.cfg.CoercionAction;
+import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
+import com.fasterxml.jackson.databind.type.LogicalType;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.OffsetDateTime;
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -15,39 +31,50 @@ import java.util.regex.Pattern;
 @RestController
 @RequestMapping("/api/webhooks/azure-devops")
 public class AzureDevOpsWebhookController {
-
-    @Value("${qaportal.webhook.secret:}")
-    private String webhookSecret;
+    private static final Logger log = LoggerFactory.getLogger(AzureDevOpsWebhookController.class);
+    private final int maxPayloadBytes;
 
     private final AzureDevOpsWebhookEventPublisher eventPublisher;
+    private final WebhookRequestVerifier verifier;
+    private final ObjectMapper webhookMapper;
 
     public AzureDevOpsWebhookController(
-            AzureDevOpsWebhookEventPublisher eventPublisher
+            AzureDevOpsWebhookEventPublisher eventPublisher, WebhookRequestVerifier verifier,
+            ObjectMapper objectMapper,
+            @Value("${qaportal.webhook.max-payload-bytes:262144}") int maxPayloadBytes
     ) {
         this.eventPublisher = eventPublisher;
+        this.verifier = verifier;
+        if (maxPayloadBytes < 1 || maxPayloadBytes == Integer.MAX_VALUE)
+            throw new IllegalArgumentException("Invalid webhook payload size configuration");
+        this.maxPayloadBytes = maxPayloadBytes;
+        this.webhookMapper = objectMapper.copy();
+        this.webhookMapper.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.webhookMapper.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+        for (CoercionInputShape shape : new CoercionInputShape[] {
+                CoercionInputShape.Integer, CoercionInputShape.Float, CoercionInputShape.Boolean }) {
+            this.webhookMapper.coercionConfigFor(LogicalType.Textual).setCoercion(shape, CoercionAction.Fail);
+        }
+        for (CoercionInputShape shape : new CoercionInputShape[] {
+                CoercionInputShape.String, CoercionInputShape.EmptyString, CoercionInputShape.Float,
+                CoercionInputShape.Boolean }) {
+            this.webhookMapper.coercionConfigFor(LogicalType.Integer).setCoercion(shape, CoercionAction.Fail);
+        }
+        this.webhookMapper.getFactory().setStreamReadConstraints(StreamReadConstraints.builder()
+                .maxNestingDepth(64).maxStringLength(64 * 1024).build());
     }
 
-    @PostMapping("/events")
+    @PostMapping(value = "/events", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> receiveAzureDevOpsEvent(
             @RequestParam(value = "secret", required = false) String secret,
-            @RequestBody Map<String, Object> payload,
-            @RequestHeader Map<String, String> headers
+            @RequestHeader(value = "X-QAPortal-Webhook-Secret", required = false) String headerSecret,
+            HttpServletRequest request
     ) {
-
+        String credential = headerSecret != null ? headerSecret : secret;
+        verifier.authenticate(credential, request);
+        Map<String, Object> payload = parseAndValidate(request);
+        String eventId = verifier.verify(credential, request, payload);
         try {
-            if (secret == null || webhookSecret.isBlank() || !java.security.MessageDigest.isEqual(
-                    webhookSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                    secret.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
-
-                return ResponseEntity
-                        .status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of(
-                                "status", 401,
-                                "message", "Invalid webhook secret",
-                                "time", OffsetDateTime.now().toString()
-                        ));
-            }
-
             String eventType = getString(payload, "eventType");
             String publisherId = getString(payload, "publisherId");
             String messageText = getNestedString(payload, "message", "text");
@@ -191,52 +218,38 @@ public class AzureDevOpsWebhookController {
             ));
 
         } catch (Exception ex) {
-            ex.printStackTrace();
+            verifier.release(eventId);
+            log.error("Failed to process Azure DevOps webhook");
 
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of(
                             "status", 500,
                             "message", "Failed to process Azure DevOps webhook",
-                            "error", ex.getMessage() != null ? ex.getMessage() : "Unknown error",
                             "time", OffsetDateTime.now().toString()
                     ));
         }
     }
 
-    @GetMapping("/events/test")
-    public ResponseEntity<?> testWebhookPublish() {
-
-        Map<String, Object> testEvent = new LinkedHashMap<>();
-        testEvent.put("receivedAt", OffsetDateTime.now().toString());
-        testEvent.put("eventCreatedDate", OffsetDateTime.now().toString());
-        testEvent.put("eventType", "manual.test");
-        testEvent.put("publisherId", "manual");
-        testEvent.put("projectName", "QA Portal");
-        testEvent.put("workItemId", "123");
-        testEvent.put("updateId", "manual-update");
-        testEvent.put("revisionNumber", "1");
-        testEvent.put("workItemType", "Bug");
-        testEvent.put("title", "Manual Azure DevOps SSE Test");
-        testEvent.put("oldState", "Active");
-        testEvent.put("newState", "Resolved");
-        testEvent.put("changedBy", "Manual Backend Test");
-        testEvent.put("message", "Manual test event sent from backend");
-        testEvent.put("changedFields", Map.of(
-                "System.State", Map.of(
-                        "oldValue", "Active",
-                        "newValue", "Resolved"
-                )
-        ));
-
-        eventPublisher.publishAzureDevOpsEvent(testEvent);
-
-        return ResponseEntity.ok(Map.of(
-                "status", "success",
-                "message", "Manual test event published to React SSE clients",
-                "activeSubscribers", eventPublisher.getActiveSubscriberCount(),
-                "time", OffsetDateTime.now().toString()
-        ));
+    private Map<String, Object> parseAndValidate(HttpServletRequest request) {
+        if (request.getContentLengthLong() > maxPayloadBytes)
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Webhook payload too large");
+        try {
+            byte[] body = request.getInputStream().readNBytes(maxPayloadBytes + 1);
+            if (body.length > maxPayloadBytes)
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Webhook payload too large");
+            AzureDevOpsWebhookEvent event = webhookMapper.readValue(body, AzureDevOpsWebhookEvent.class);
+            if (event == null)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Azure DevOps event structure");
+            event.validate();
+            Map<String, Object> payload = webhookMapper.convertValue(event, new TypeReference<>() {});
+            AzureDevOpsWebhookEvent.validateText(payload);
+            return payload;
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (IOException | IllegalArgumentException | java.time.DateTimeException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Malformed Azure DevOps event");
+        }
     }
 
     @GetMapping("/health")
@@ -245,7 +258,6 @@ public class AzureDevOpsWebhookController {
                 "status", "running",
                 "message", "Azure DevOps webhook endpoint is active",
                 "postEndpoint", "/api/webhooks/azure-devops/events",
-                "manualTestEndpoint", "/api/webhooks/azure-devops/events/test",
                 "activeSubscribers", eventPublisher.getActiveSubscriberCount(),
                 "time", OffsetDateTime.now().toString()
         ));
@@ -259,6 +271,12 @@ public class AzureDevOpsWebhookController {
 
         if (isValidPositiveNumber(workItemId)) {
             return workItemId;
+        }
+
+        // Full work-item events carry the work item ID directly in resource.id.
+        if (resource.get("workItemId") == null && revision.isEmpty()) {
+            String resourceId = getString(resource, "id");
+            if (isValidPositiveNumber(resourceId)) return resourceId;
         }
 
         String revisionId = getString(revision, "id");
@@ -328,7 +346,7 @@ public class AzureDevOpsWebhookController {
             String fieldName = entry.getKey();
             Object value = entry.getValue();
 
-            if (value instanceof Map<?, ?> rawMap) {
+            if (value instanceof Map<?, ?> rawMap && (rawMap.containsKey("oldValue") || rawMap.containsKey("newValue"))) {
                 Map<String, Object> fieldChange = new LinkedHashMap<>();
 
                 Object oldValue = rawMap.get("oldValue");
@@ -376,7 +394,7 @@ public class AzureDevOpsWebhookController {
                 return convertValueToString(oldValue);
             }
 
-            return rawMap.toString();
+            return convertValueToString(rawMap);
         }
 
         return convertValueToString(fieldValue);
@@ -423,31 +441,37 @@ public class AzureDevOpsWebhookController {
             Object displayName = rawMap.get("displayName");
 
             if (displayName != null) {
-                return displayName.toString();
+                return scalarString(displayName);
             }
 
             Object uniqueName = rawMap.get("uniqueName");
 
             if (uniqueName != null) {
-                return uniqueName.toString();
+                return scalarString(uniqueName);
             }
 
             Object name = rawMap.get("name");
 
             if (name != null) {
-                return name.toString();
+                return scalarString(name);
             }
 
             Object valueField = rawMap.get("value");
 
             if (valueField != null) {
-                return valueField.toString();
+                return convertValueToString(valueField);
             }
 
-            return rawMap.toString();
+            return null;
         }
 
-        return value.toString();
+        return scalarString(value);
+    }
+
+    private String scalarString(Object value) {
+        if (value == null) return null;
+        if (value instanceof String || value instanceof Number || value instanceof Boolean) return value.toString();
+        throw new IllegalArgumentException("Invalid webhook field type");
     }
 
     private Map<String, Object> getMap(Map<String, Object> map, String key) {
@@ -483,7 +507,7 @@ public class AzureDevOpsWebhookController {
             return null;
         }
 
-        return value.toString();
+        return scalarString(value);
     }
 
     private String getNestedString(

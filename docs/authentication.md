@@ -97,6 +97,57 @@ Restarting a single instance signs its sessions out.
 
 ## Verification
 
+`PUT /api/users/role` is ADMIN-only. The filter and controller both check the
+caller's current role in Users; the controller obtains the caller identity from
+the authenticated OIDC session, never from the request body or a browser header.
+The target email and one of the six supported role names must pass validation,
+and the request must include CSRF protection. Unknown roles return 400.
+A ROLE CHANGE REQUESTED audit entry records actor, target, old/new role, and a
+change ID before saving; failure to write that entry blocks the change. A ROLE
+UPDATED entry records completion. If that later audit write fails after the role
+has been saved, the request entry remains and a server error log identifies the
+change ID; the API reports the saved role accurately.
+
+API throttling runs after session resolution and before CSRF, role lookups,
+audit writes, token refresh, and controller work. All `/api/` requests share
+limits of 120 requests per minute per authenticated user and 600 per minute per
+source IP. Limits use 60-second windows starting with the first request in each
+bucket. Login entry, OAuth authorization redirects, and OAuth callbacks each
+have a separate limit of 10 requests per minute per IP, so the normal redirect
+sequence does not double-charge one login bucket. Manual downloads additionally
+allow 10 requests per minute per user (or IP for anonymous attempts).
+
+Configure these defaults with `qaportal.rate-limit.user-per-minute`,
+`qaportal.rate-limit.ip-per-minute`, `qaportal.rate-limit.login-per-minute`, and
+`qaportal.rate-limit.download-per-minute`. Excess requests receive HTTP 429,
+`Retry-After`, and a `RATE_LIMITED` JSON error without reaching protected work.
+Failed authorization attempts also consume quota. Static pages are excluded;
+SSE connections count when opened, not for each event. AI's separate persistent
+10-call daily quota still applies.
+
+Counters are in memory per backend instance and reset on restart. The store
+defaults to 10,000 active keys (`qaportal.rate-limit.max-keys`); at capacity, new
+keys are rejected until entries expire, rather than evicting active quotas.
+Keep a single backend instance or enforce shared rate limits at an API gateway
+before scaling out. The limiter uses the remote address supplied by the servlet
+container and does not read forwarding headers itself. Configure trusted proxies
+at the hosting layer; a shared proxy address otherwise shares the IP quota.
+An upstream gateway is still needed for connection and volumetric flood controls.
+
+File uploads are unsupported: the chatbot upload endpoint and upload UI were
+removed. Multipart parsing is disabled with `spring.servlet.multipart.enabled=false`.
+The upload allowance is zero files, not a new per-file size allowance.
+
+`GET /api/files/download-docx` serves only the shared `UserManual.docx`.
+It requires a signed-in session and an existing Users record with one of the
+roles visible in the portal: ADMIN, QAMANAGER, QAENGINEER, DEVMANAGER, DEVENGINEER,
+or DEFAULTUSER. Missing or unknown roles are denied. Other `/api/files/*` routes
+are not granted blanket read access. Each manual authorization decision is
+written to ActivityLogs as FILE ACCESS ALLOWED or FILE ACCESS DENIED, with the
+caller, document name, and role. These entries describe permission decisions,
+not completion of the file transfer. A role lookup or audit write failure blocks
+the download; successful responses use `Cache-Control: no-store`.
+
 Run `mvn '-Dtest=BffSecurityTests,LoginAuthorizationRequestRepositoryTests' test`
 and `pnpm build`. After updating the Entra Web redirect URI, restart backend and
 Vite, sign in, and open `/home` in a new tab. Browser API requests should use
@@ -104,6 +155,50 @@ Vite, sign in, and open `/home` in a new tab. Browser API requests should use
 headers. JavaScript cannot read `QA_SESSION`; browser developer tools can still
 show cookies to the browser's owner.
 
-References: [Spring OAuth2 Login](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/core.html),
+## Session context binding and monitoring
+
+After validated OIDC login, the server binds the session to the registration,
+issuer, subject, tenant and object ID. A separate random 256-bit browser secret
+is issued as `QA_SESSION_BINDING` (host-only, HttpOnly, SameSite=Strict, Secure
+under the same HTTPS configuration as `QA_SESSION`). Only its SHA-256 digest is
+stored in the session. It is never returned in JSON or exposed to JavaScript.
+The session guard checks authenticated browser API requests, including profile
+and CSRF reads, before authorization and token refresh. OAuth callbacks and
+secret-authenticated webhooks retain their existing authentication flows.
+
+Missing/mismatched bindings, changed user identities, and OAuth clients owned by
+another principal or registration cause HTTP 401, invalidate the portal session,
+remove its stored tokens, clear both cookies, and request a fresh login. The
+returned client is checked again after refresh. Logout also clears the binding
+cookie. Existing sessions without a binding must sign in again after rollout.
+No automatic first-request migration is allowed, since it could bind a stolen
+session to an attacker's browser.
+
+IP and User-Agent changes produce a warning once per signal per session rather
+than interrupting legitimate mobile/VPN usage. Only the server-resolved remote
+address is used; this code does not trust arbitrary forwarded headers. Configure
+trusted proxies correctly when using container-level forwarded-header support.
+Signals are not proof of compromise and both cookies can still be stolen together.
+This is additional bearer-session protection, not cryptographic device binding.
+
+Monitoring uses `session_security` structured log events and the Micrometer
+counter `qaportal.session.security` with fixed `event` labels. Logs contain a
+random correlation ID, never raw session IDs, tokens, user identities, IPs or
+User-Agent strings. Operations should alert on repeated `binding_mismatch`,
+`identity_mismatch`, `token_owner_mismatch` and `token_refresh_failed` events in
+the existing log pipeline. No public metrics endpoint or external alert service
+is enabled by this change.
+
+Revocation here is local to the portal: removing its session and OAuth tokens
+prevents subsequent use through the application. It does not recall already
+issued Entra access tokens or cancel requests already in flight. Tenant-wide
+Entra revocation remains an administrator incident-response action; automatically
+calling Graph `revokeSignInSessions` would affect the user's other applications.
+For multiple app instances, retain the documented shared-session/sticky-routing
+requirements. The guard stores no process-wide user/session registry.
+
+References: [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet),
+[Microsoft session revocation](https://learn.microsoft.com/graph/api/user-revokesigninsessions?view=graph-rest-1.0),
+[Spring OAuth2 Login](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/core.html),
 [Spring CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html),
 [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow).

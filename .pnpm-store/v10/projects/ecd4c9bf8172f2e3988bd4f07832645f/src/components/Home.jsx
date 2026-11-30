@@ -517,7 +517,7 @@ export default function HomePage() {
   }, [accountEmail, sessionReady, projectsCacheKey]);
 
   /* =========================================================
-     4) INIT USER + QA OPTIONS
+     4) INIT USER (independent of privileged dropdown requests)
   ========================================================= */
   useEffect(() => {
     if (!effectiveEmail) return;
@@ -526,45 +526,16 @@ export default function HomePage() {
 
     (async () => {
       try {
-        const [user, users] = await Promise.all([
-          getUserByEmail(effectiveEmail),
-          getQAEngineersUsers(),
-        ]);
+        const user = await getUserByEmail(effectiveEmail);
 
         if (cancelled) return;
 
-        const list = Array.isArray(users) ? users : [];
-
-        const qa = list
-          .filter((u) => String(u?.role || "").toUpperCase() === "QAENGINEER")
-          .map((u) => ({
-            value: u.email,
-            label: u.name || u.email,
-          }));
-
-        setQaOptions(qa);
-
-        if (qa.length > 0) {
-          setQaEngineer((prev) => prev);
-        }
-
         if (user?.email && user?.role) {
-          const userPayload = {
+          dispatch(setUser({
             email: user.email,
             username: user.name,
-            role: user.role,
-          };
-
-          const current = localStorage.getItem("user");
-          const next = JSON.stringify(userPayload);
-
-          // if (current !== next) {
-          //   localStorage.setItem("user", next);
-          // }
-
-          if (!isAuthenticated || !email || !role) {
-            dispatch(setUser(userPayload));
-          }
+            role: String(user.role).trim().toUpperCase(),
+          }));
         }
       } catch (e) {
         if (!cancelled) {
@@ -576,7 +547,28 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveEmail, isAuthenticated, email, role, dispatch]);
+  }, [effectiveEmail, dispatch]);
+
+  // Match the backend's QA-assignment permissions. A dropdown failure must not
+  // prevent the signed-in profile and role-based navigation from loading.
+  useEffect(() => {
+    setQaOptions([]);
+    if (!effectiveEmail || !["ADMIN", "QAMANAGER"].includes(role)) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const users = await getQAEngineersUsers();
+        if (cancelled) return;
+        setQaOptions((Array.isArray(users) ? users : [])
+          .filter((user) => String(user?.role || "").trim().toUpperCase() === "QAENGINEER")
+          .map((user) => ({ value: user.email, label: user.name || user.email })));
+      } catch (error) {
+        if (!cancelled) console.error("QA options load error:", error);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [effectiveEmail, role]);
 
   /* =========================================================
      5) FETCH BUILDS WHEN PROJECT CHANGES

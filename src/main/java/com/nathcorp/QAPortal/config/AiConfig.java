@@ -1,6 +1,6 @@
 package com.nathcorp.QAPortal.config;
 
-import org.springframework.ai.chat.client.AdvisorParams;
+
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
@@ -38,7 +38,7 @@ public class AiConfig {
     public ChatMemory chatMemory() {
         // Keep last N messages in memory (in RAM)
         return MessageWindowChatMemory.builder()
-                .maxMessages(100)
+                .maxMessages(6)
                 .build();
     }
 
@@ -65,8 +65,6 @@ public class AiConfig {
                 You are a strict bug classifier.
                 Output ONLY valid JSON. No markdown. No extra text.
             """)
-                // helps structured output reliability
-                .defaultAdvisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT)
                 .build();
     }
 

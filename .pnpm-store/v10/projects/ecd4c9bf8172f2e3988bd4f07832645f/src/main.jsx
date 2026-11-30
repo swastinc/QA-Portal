@@ -9,6 +9,7 @@ import { store } from "./config/store";
 import { initializeSession, getSessionAccount, endLocalSession, SESSION_END_STORAGE_KEY } from "./config/authSession";
 import { installApiAuth } from "./api/installApiAuth";
 import "./index.css";
+import { isLegacyAuthKey, verifyLegacyAuthCleanup } from "./config/legacyAuthCleanup";
 
 async function bootstrapApp() {
   try { await initializeSession(); } catch {
@@ -34,6 +35,7 @@ async function bootstrapApp() {
 installApiAuth();
 bootstrapApp();
 window.addEventListener("focus", async () => {
+  verifyLegacyAuthCleanup();
   const previous = getSessionAccount();
   try {
     const current = await initializeSession({ force: true });
@@ -43,6 +45,7 @@ window.addEventListener("focus", async () => {
   }
 });
 window.addEventListener("storage", (event) => {
+  if (isLegacyAuthKey(event.key)) verifyLegacyAuthCleanup();
   if (event.key !== SESSION_END_STORAGE_KEY || !event.newValue) return;
   let reason = "session_expired";
   try {

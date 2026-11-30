@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 @Service
 public class BugFeatureAiService {
 
-    private static final int AI_BATCH_SIZE = 30;
+    private static final int AI_BATCH_SIZE = 5;
     private static final int MAX_TAG_HINTS = 25;
     private static final int MAX_OUTPUT_FEATURES = 25;
 
@@ -59,7 +59,7 @@ public class BugFeatureAiService {
     public BugFeatureAiService(
             @Qualifier("bugClassifierClient")
             ChatClient bugClassifierClient,
-            @Value("${spring.ai.openai.chat.microsoft-deployment-name}") String chatDeployment
+            @Value("${spring.ai.openai.chat.microsoft-deployment-name:gpt-6-luna}") String chatDeployment
     ) {
         this.bugClassifierClient = bugClassifierClient;
         this.chatDeployment = chatDeployment;
@@ -441,6 +441,7 @@ public class BugFeatureAiService {
                 result = converter.convert(raw);
 
             } catch (Exception ex) {
+                if (ex instanceof AiPolicyException policy) throw policy;
 
                 return fallbackBatchLabels(batch);
             }
@@ -498,6 +499,7 @@ public class BugFeatureAiService {
             return map;
 
         } catch (Exception ex) {
+                if (ex instanceof AiPolicyException policy) throw policy;
 
             return fallbackBatchLabels(batch);
         }
@@ -883,6 +885,7 @@ public class BugFeatureAiService {
                 result = converter.convert(raw);
 
             } catch (Exception ex) {
+                if (ex instanceof AiPolicyException policy) throw policy;
 
                 return identityFeatureMapping(
                         sourceFeatures
@@ -941,6 +944,7 @@ public class BugFeatureAiService {
             return mapping;
 
         } catch (Exception ex) {
+                if (ex instanceof AiPolicyException policy) throw policy;
 
             return identityFeatureMapping(
                     sourceFeatures
@@ -1083,6 +1087,7 @@ public class BugFeatureAiService {
                     : out.trim();
 
         } catch (Exception ex) {
+                if (ex instanceof AiPolicyException policy) throw policy;
 
             return "AI summary could not be generated for this request, "
                     + "but the bug feature breakdown is available.";
@@ -1163,7 +1168,7 @@ public class BugFeatureAiService {
                         OpenAiChatOptions.builder()
                                 .model(chatDeployment)
                                 .deploymentName(chatDeployment)
-                                .maxCompletionTokens(maxCompletionTokens)
+                                .maxCompletionTokens(4000)
                 )
                 .user(userPrompt)
                 .call()

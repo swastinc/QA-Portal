@@ -52,7 +52,8 @@
   "pnpm": {
     "overrides": {
       "jws": "3.2.3",
-      "dompurify": "3.4.16"
+      "dompurify": "3.4.17",
+      "follow-redirects": "1.16.2"
     }
   }
 }

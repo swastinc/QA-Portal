@@ -5,6 +5,10 @@ import com.nathcorp.QAPortal.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import java.util.List;
 
@@ -14,6 +18,13 @@ public class NotificationController {
 
     @Autowired
     private NotificationService notificationService;
+
+    private void requireOwner(OidcUser principal, String userId) {
+        String email = principal == null ? null : principal.getPreferredUsername();
+        if ((email == null || email.isBlank()) && principal != null) email = principal.getEmail();
+        if (email == null || userId == null || !email.equalsIgnoreCase(userId))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Notification access denied.");
+    }
 
     @PostMapping
     public ResponseEntity<Notification> createNotification(
@@ -28,8 +39,9 @@ public class NotificationController {
 
     @GetMapping("/user/{userId}")
     public ResponseEntity<List<Notification>> getNotificationsByUserId(
-            @PathVariable String userId
+            @PathVariable String userId, @AuthenticationPrincipal OidcUser principal
     ) {
+        requireOwner(principal, userId);
 
         List<Notification> notifications =
                 notificationService.getNotificationsByUserId(userId);
@@ -39,8 +51,9 @@ public class NotificationController {
 
     @GetMapping("/user/{userId}/unread")
     public ResponseEntity<List<Notification>> getUnreadNotificationsByUserId(
-            @PathVariable String userId
+            @PathVariable String userId, @AuthenticationPrincipal OidcUser principal
     ) {
+        requireOwner(principal, userId);
 
         List<Notification> notifications =
                 notificationService.getUnreadNotificationsByUserId(userId);
@@ -50,8 +63,11 @@ public class NotificationController {
 
     @PatchMapping("/{id}/read")
     public ResponseEntity<Notification> markAsRead(
-            @PathVariable String id
+            @PathVariable String id, @AuthenticationPrincipal OidcUser principal
     ) {
+        Notification existing = notificationService.getById(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        requireOwner(principal, existing.getUserId());
 
         Notification updated =
                 notificationService.markAsRead(id);
@@ -65,8 +81,11 @@ public class NotificationController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteNotification(
-            @PathVariable String id
+            @PathVariable String id, @AuthenticationPrincipal OidcUser principal
     ) {
+        Notification existing = notificationService.getById(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        requireOwner(principal, existing.getUserId());
 
         notificationService.deleteNotification(id);
 

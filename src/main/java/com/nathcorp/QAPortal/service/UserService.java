@@ -11,6 +11,8 @@ import java.util.stream.StreamSupport;
 
 @Service
 public class UserService {
+    private static final java.util.Set<String> VALID_ROLES = java.util.Set.of(
+            "ADMIN", "QAMANAGER", "QAENGINEER", "DEVMANAGER", "DEVENGINEER", "DEFAULTUSER");
 
     private final UserRepository userRepository;
 
@@ -39,11 +41,13 @@ public class UserService {
     }
 
     public User updateUserRole(String email, String newRole) {
+        if (newRole == null || !VALID_ROLES.contains(newRole))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid portal role");
 
         User user = userRepository.findByEmail(email).orElse(null);
 
         if (user == null) {
-            throw new RuntimeException("User not found for email: " + email);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
         }
 
         user.setRole(newRole);

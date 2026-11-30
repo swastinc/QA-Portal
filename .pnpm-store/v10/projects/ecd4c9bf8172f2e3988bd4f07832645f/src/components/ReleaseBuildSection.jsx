@@ -11,20 +11,6 @@ import { getDevManagers } from "../api/userFromEmail";
 import { isUnauthorizedError } from "../config/unauthorizedSession";
 
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
-const ALLOWED_EXT = [
-  ".jar",
-  ".war",
-  ".zip",
-  ".apk",
-  ".ipa",
-  ".aab",
-  ".tar",
-  ".gz",
-  ".exe",
-  ".jar",
-  ".dll",
-];
 const BUILD_TYPES = [
   { value: "WEB_APP", label: "Web App" },
   { value: "MOBILE_APP", label: "Mobile App" },
@@ -36,18 +22,6 @@ const BUILD_TYPES = [
   { value: "AI_MODEL", label: "AI Model" },
   { value: "AI_AGENT", label: "AI Agent" },
 ];
-
-function formatBytes(bytes) {
-  if (!bytes) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  let i = 0;
-  let n = bytes;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-}
 
 function uid(prefix = "") {
   return prefix + Math.random().toString(36).slice(2, 9);
@@ -71,16 +45,14 @@ function buildProjectId(projectName, buildName, version) {
     .join("");
 }
 
-export default function ReleaseBuildSection({ projectNames, initialReleases = [], onUpload = null }) {
+export default function ReleaseBuildSection({ projectNames, initialReleases = [] }) {
   const [buildName, setBuildName] = useState("");
   const [projectName, setProjectName] = useState("");
   const [showLatestVersionOnVersionField, setShowLatestVersionOnVersionField] = useState(false);
   const [version, setVersion] = useState("");
   const [notes, setNotes] = useState("");
-  const [sourceType, setSourceType] = useState("url"); // "file" | "url"
   const [urlReleaseNoteValue, seturlReleaseNoteValue] = useState("");
   const [urlBuildValue, seturlBuildValue] = useState("");
-  const [file, setFile] = useState(null);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
   const [buildType, setBuildType] = useState("WEB_APP");
@@ -221,31 +193,21 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
     (Array.isArray(initialReleases) && initialReleases.slice()) || []
   );
   const [loading, setLoading] = useState(false);
-  const fileRef = useRef(null);
 
   function resetFormFields() {
     setBuildName("");
     setProjectName("");
     setVersion("");
     setNotes("");
-    setSourceType("url");
     seturlBuildValue("");
     seturlReleaseNoteValue("");
-    setFile(null);
     setSelectedApprover("");
     setDevTested("Yes");
     setDevTestResultUrl("");
     setFieldErrors({});
     setError("");
     setVersionValid(false);
-    if (fileRef.current) fileRef.current.value = "";
   }
-
-  // handle dropped files
-  const onDrop = (f) => {
-    if (!f) return;
-    validateAndSetFile(f);
-  };
 
   function validateRequiredFields({ includeUrls = true } = {}) {
     const errs = {};
@@ -275,7 +237,7 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
     if (String(devTested || "") === "Yes" && !devTestResultUrl.trim()) {
       errs.devTestResultUrl = "Dev Test Result URL is required.";
     }
-    if (includeUrls && sourceType === "url") {
+    if (includeUrls) {
       if (!urlReleaseNoteValue.trim()) errs.urlReleaseNoteValue = "Release Note URL is required.";
       if (!urlBuildValue.trim()) errs.urlBuildValue = "Build URL is required.";
     }
@@ -291,21 +253,6 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
     if (Object.keys(errs).length) return;
     setShowReleaseNoteForm(true);
   };
-
-  function validateAndSetFile(f) {
-    setError("");
-    const name = f.name || "";
-    const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
-    if (ALLOWED_EXT.length && !ALLOWED_EXT.includes(ext)) {
-      setError(`Unsupported file type "${ext}". Allowed: ${ALLOWED_EXT.join(", ")}`);
-      return;
-    }
-    if (f.size > MAX_FILE_BYTES) {
-      setError(`File too large. Max ${formatBytes(MAX_FILE_BYTES)} allowed.`);
-      return;
-    }
-    setFile(f);
-  }
 
   const validateUrlField = (ref, value, requiredMsg = "Required") => {
     if (!ref.current) return;
@@ -518,42 +465,12 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
     setFieldErrors(errs);
     if (Object.keys(errs).length) return;
 
-    if (sourceType === "file" && !file) return setError("Please choose a build file.");
     const bt = (buildType ?? "").trim();
     setBuildType(bt);
     if (!bt) return setError("Please select build type.");
     // console.log("")
     setLoading(true);
     try {
-      let artifactUrl = null;
-      let fileName = undefined;
-      let fileSize = undefined;
-
-      // Handle file upload (server or fallback)
-      if (sourceType === "file") {
-        fileName = file?.name;
-        fileSize = file?.size;
-
-        if (typeof onUpload === "function") {
-          const formData = new FormData();
-          formData.append("file", file);
-          formData.append("buildName", buildName);
-          formData.append("version", version);
-          formData.append("notes", notes);
-          const result = await onUpload(formData, { buildName, version, notes });
-          if (!result || !result.artifactUrl) {
-            throw new Error("Upload handler did not return an artifactUrl.");
-          }
-          artifactUrl = result.artifactUrl;
-        } else {
-          artifactUrl = URL.createObjectURL(file);
-        }
-      } else {
-        // sourceType === "url"
-        artifactUrl = urlBuildValue.trim();
-      }
-
-      // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ FIXED: Build payload matching backend BuildDto
       const payload = {
         projectId: buildProjectId(projectName, buildName, version),
 
@@ -565,7 +482,7 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
 
         description: notes?.trim() || "",
 
-        buildUrl: artifactUrl,
+        buildUrl: urlBuildValue.trim(),
 
         buildType: buildType,
 
@@ -626,30 +543,21 @@ export default function ReleaseBuildSection({ projectNames, initialReleases = []
       // setBuildName("");
       // setVersion("");
       // setNotes("");
-      // setFile(null);
       // seturlBuildValue("");
       // seturlReleaseNoteValue("");
-      // setSourceType("url");
       // setError("");
       // setSuccess("Build released successfully ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦");
       setShowSuccessModal(true);
     } catch (err) {
       console.error(err);
       if (isUnauthorizedError(err)) return;
-      setError(err?.message || "Upload failed");
+      setError(err?.message || "Build submission failed");
     } finally {
       setLoading(false);
     }
   }
 
   function handleRemove(id) {
-    const toRemove = releases.find((r) => r.id === id);
-    // revoke object URL if used and local
-    if (toRemove?.type === "file" && toRemove?.artifactUrl?.startsWith("blob:")) {
-      try {
-        URL.revokeObjectURL(toRemove.artifactUrl);
-      } catch { }
-    }
     setReleases((r) => r.filter((x) => x.id !== id));
   }
 
@@ -1140,7 +1048,7 @@ disabled:opacity-60 disabled:cursor-not-allowed"
               <div>
                 <label className="text-sm font-medium text-gray-700">
                   Release Note URL
-                  {sourceType === "url" && <span className="text-red-500"> *</span>}
+                  <span className="text-red-500"> *</span>
                 </label>
                 <input
                   ref={releaseNoteUrlRef}
@@ -1162,7 +1070,7 @@ disabled:opacity-60 disabled:cursor-not-allowed"
               <div>
                 <label className="text-sm font-medium text-gray-700">
                   Build URL
-                  {sourceType === "url" && <span className="text-red-500"> *</span>}
+                  <span className="text-red-500"> *</span>
                 </label>
                 <input
                   ref={buildUrlRef}

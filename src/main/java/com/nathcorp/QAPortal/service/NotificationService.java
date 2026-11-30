@@ -46,6 +46,10 @@ public class NotificationService {
         return notificationRepository.findByUserIdAndIsRead(userId, false);
     }
 
+    public Notification getById(String id) {
+        return notificationRepository.findById(id).orElse(null);
+    }
+
     public Notification markAsRead(String id) {
         Notification notification = notificationRepository.findById(id).orElse(null);
         if (notification != null) {

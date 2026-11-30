@@ -55,7 +55,17 @@ public class UserController {
             String authorizationHeader
     ) {
 
-        validateAuthorization(authorizationHeader);
+        String validAuthorization = validateAuthorization(authorizationHeader);
+        String callerEmail = getCurrentUserEmail(validAuthorization);
+        if (callerEmail == null || user.getEmail() == null || !callerEmail.equalsIgnoreCase(user.getEmail())) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN).build();
+        }
+        user.setEmail(callerEmail);
+        user.setId(java.util.UUID.randomUUID().toString());
+        user.setRole("DEFAULTUSER");
+        user.setDepartment("DEFAULT");
+        user.setLastSeenBuildApprovalAt(null);
+        user.setLastSeenSignOffApprovalAt(null);
 
         if (user.getEmail() == null || user.getEmail().isBlank()) {
             return ResponseEntity.badRequest().body(null);
@@ -108,34 +118,37 @@ public class UserController {
 
     @PutMapping("/role")
     public ResponseEntity<User> updateUserRole(
-
-            @RequestBody UpdateUserRoleRequest request,
-
-            @RequestHeader(
-                    value = HttpHeaders.AUTHORIZATION,
-                    required = false
-            )
-            String authorizationHeader
+            @jakarta.validation.Valid @RequestBody UpdateUserRoleRequest request,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+            org.springframework.security.oauth2.core.oidc.user.OidcUser principal
     ) {
-
-        String validAuthorizationHeader =
-                validateAuthorization(authorizationHeader);
-
-        String currentUserEmail =
-                getCurrentUserEmail(validAuthorizationHeader);
-
-        String currentUserName =
-                getCurrentUserName(validAuthorizationHeader);
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String currentUserEmail = principal.getPreferredUsername();
+        if (currentUserEmail == null || currentUserEmail.isBlank()) currentUserEmail = principal.getEmail();
+        if (currentUserEmail == null || currentUserEmail.isBlank())
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        User caller = userService.getUserByEmail(currentUserEmail);
+        if (caller == null || caller.getRole() == null || !"ADMIN".equalsIgnoreCase(caller.getRole().trim())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         User existingUser =
                 userService.getUserByEmail(request.getEmail());
 
         if (existingUser == null) {
-            return ResponseEntity.badRequest().body(null);
+            return ResponseEntity.notFound().build();
         }
-
-        String previousRole =
-                existingUser.getRole();
+        String changeId = java.util.UUID.randomUUID().toString();
+        String previousRole = String.valueOf(existingUser.getRole()).replaceAll("[^A-Za-z_]", "");
+        if (previousRole.length() > 32) previousRole = "UNKNOWN";
+        String auditDetails = "changeId=" + changeId + " | User: " + request.getEmail()
+                + " | Previous Role: " + previousRole + " | New Role: " + request.getRole();
+        try {
+            logService.log("ROLE CHANGE REQUESTED", currentUserEmail, auditDetails);
+        } catch (RuntimeException ex) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Role change audit is unavailable. Please try again later.");
+        }
 
         User updatedUser =
                 userService.updateUserRole(
@@ -143,22 +156,13 @@ public class UserController {
                         request.getRole()
                 );
 
-        String newRole =
-                request.getRole();
-
-        logService.log(
-                "ROLE UPDATED",
-                currentUserEmail,
-                LocalDateTime.now() +
-                        " ROLE UPDATED | User: " +
-                        existingUser.getName() +
-                        " | Previous Role: " +
-                        previousRole +
-                        " | New Role: " +
-                        newRole +
-                        " | Updated By: " +
-                        currentUserName
-        );
+        try {
+            logService.log("ROLE UPDATED", currentUserEmail, auditDetails);
+        } catch (RuntimeException ex) {
+            // The durable request audit already exists; the role has been saved.
+            org.slf4j.LoggerFactory.getLogger(UserController.class)
+                    .error("Role change saved but completion audit unavailable: changeId={}", changeId);
+        }
 
         return ResponseEntity.ok(updatedUser);
     }
