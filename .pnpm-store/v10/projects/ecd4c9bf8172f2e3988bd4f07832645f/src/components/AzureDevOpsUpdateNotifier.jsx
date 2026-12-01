@@ -12,13 +12,8 @@ export default function AzureDevOpsUpdateNotifier({ className = "" }) {
     );
  
 
-    eventSource.addEventListener("azure-devops-workitem", function (event) {
-      try {
-        JSON.parse(event.data);
-        setHasUpdates(true);
-      } catch (error) {
-        console.error("Failed to parse Azure DevOps SSE event:", error);
-      }
+    eventSource.addEventListener("azure-devops-workitem", () => {
+      setHasUpdates(true);
     });
 
     eventSource.addEventListener("recent-build-release", function (event) {

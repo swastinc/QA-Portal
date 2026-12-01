@@ -74,6 +74,11 @@ public class LimitedResponsesChatModel implements ChatModel {
                     }
                 }
                 input = trimOldHistoryToFit(input, definitions);
+                if (round > 0 && !definitions.isEmpty() && !fits(input, definitions)) {
+                    // Use the remaining budget to answer from the results already obtained.
+                    definitions.clear();
+                    if (!fits(input, definitions)) fitToolResults(input);
+                }
                 // Count the complete serialized input and schemas, with a conservative framing reserve.
                 validateInput(mapper.writeValueAsString(Map.of("input", input, "tools", definitions)));
                 var body = Map.of("model", deployment, "input", input, "tools", definitions,
@@ -89,6 +94,8 @@ public class LimitedResponsesChatModel implements ChatModel {
                                 : "AI request could not be completed. Please try again later.");
                 ChatResponse result = parse(mapper.readTree(response.body()), outputLimit);
                 if (!result.hasToolCalls()) return result;
+                if (definitions.isEmpty()) throw new AiPolicyException(HttpStatus.BAD_GATEWAY,
+                        "AI returned an unexpected tool request. Please try a narrower question.");
                 var execution = tools.executeToolCalls(prompt, result);
                 // Even direct tool results go through the model, to enforce the output cap.
                 prompt = new Prompt(execution.conversationHistory(), prompt.getOptions());
@@ -124,14 +131,53 @@ public class LimitedResponsesChatModel implements ChatModel {
         }
         if (latestUser <= 0) return input;
 
-        List<Object> trimmed = new ArrayList<>();
-        for (int i = 0; i < input.size(); i++) {
-            Object item = input.get(i);
-            boolean systemInstruction = item instanceof Map<?, ?> map
-                    && ("system".equals(map.get("role")) || "developer".equals(map.get("role")));
-            if (i >= latestUser || systemInstruction) trimmed.add(item);
+        // Drop whole turns oldest first, keeping recent context for follow-up questions.
+        List<Object> trimmed = new ArrayList<>(input);
+        var cursor = trimmed.listIterator();
+        for (int i = 0; i < latestUser; i++) {
+            Map<?, ?> entry = (Map<?, ?>) cursor.next();
+            if (!"system".equals(entry.get("role")) && !"developer".equals(entry.get("role"))) {
+                cursor.remove();
+            }
+            if ("user".equals(((Map<?, ?>) input.get(i + 1)).get("role")) && fits(trimmed, definitions)) break;
         }
         return trimmed;
+    }
+
+    private boolean fits(List<Object> input, List<Object> definitions) throws JsonProcessingException {
+        return !exceedsInputLimit(mapper.writeValueAsString(Map.of("input", input, "tools", definitions)));
+    }
+
+    // Preserve call IDs and complete records. Report exactly how much of each list is visible.
+    private void fitToolResults(List<Object> input) throws JsonProcessingException {
+        List<Integer> outputs = new ArrayList<>();
+        for (int i = 0; i < input.size(); i++) {
+            if ("function_call_output".equals(((Map<?, ?>) input.get(i)).get("type"))) outputs.add(i);
+        }
+        outputs.sort(Comparator.comparingInt((Integer i) -> ((String) ((Map<?, ?>) input.get(i)).get("output")).length()).reversed());
+        for (int index : outputs) {
+            Map<?, ?> entry = (Map<?, ?>) input.get(index);
+            String raw = (String) entry.get("output");
+            JsonNode rows = null;
+            if (raw.length() <= 2_000_000) {
+                try {
+                    JsonNode root = mapper.readTree(raw);
+                    if (root != null) rows = root.isArray() ? root : root.path("value");
+                } catch (JsonProcessingException ignored) { /* Plain text result. */ }
+            }
+            var preview = mapper.createObjectNode();
+            preview.put("notice", "Partial tool result. State the limitation and ask for a narrower query if needed.");
+            if (rows != null && rows.isArray()) preview.put("returnedRows", rows.size());
+            var items = preview.putArray("preview");
+            for (int count = rows != null && rows.isArray() ? Math.min(20, rows.size()) : 0; ; count /= 2) {
+                items.removeAll();
+                for (int i = 0; i < count; i++) items.add(rows.get(i));
+                input.set(index, Map.of("type", "function_call_output", "call_id", entry.get("call_id"),
+                        "output", mapper.writeValueAsString(preview)));
+                if (fits(input, List.of())) return;
+                if (count == 0) break;
+            }
+        }
     }
 
     private static boolean exceedsInputLimit(String serializedInput) {

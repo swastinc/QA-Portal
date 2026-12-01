@@ -14,6 +14,14 @@ import java.util.function.Function;
 public class ChatAgentService {
 
     private static final int MAX_ANSWER_ATTEMPTS = 1;
+    private static final String RESULT_FORMAT = """
+            For data results, use bold Markdown labels **Organization:** NC-QA, **Project:**,
+            **Version:**, **Count:** and **Summary:**. For lists or comparisons with rows,
+            render a compact Markdown pipe table with a header and separator row.
+            Use relevant columns, e.g. ID, Title and State for bugs. Put a blank line before
+            the table. Show only rows that fit within 500 tokens and label partial results.
+            For greetings, empty results and clarifying questions, use a short sentence.
+            """;
 
     private final ChatClient chatClient;
     private final McpTools bugTools;
@@ -125,7 +133,7 @@ public class ChatAgentService {
             return ValidationResult.ok();
         }
 
-        if (!a.startsWith("Organization:")) {
+        if (!a.startsWith("Organization:") && !a.startsWith("**Organization:**")) {
             return ValidationResult.fail("Missing Organization header.");
         }
 
@@ -178,12 +186,10 @@ public class ChatAgentService {
                 For bug lists use get_bugs with the user's project and version tag; use null for an
                 unspecified buildName. Do not add an open-only filter unless requested. Invoke only
                 registered tools via function calls; never print tool syntax or invent tool names.
-                For greetings respond briefly. For normal answers use Organization: NC-QA,
-                Project: ..., Version: ..., a count and a short summary. If required facts are missing,
-                say you do not have enough data and ask one concise clarifying question.
+                If required facts are missing, ask one concise clarifying question.
                 For assigned-to-me questions use the authenticated identity from tools.
-                Keep the entire answer within 500 tokens. Avoid large tables or long lists.
-                """.formatted(safeRole);
+                Keep the entire answer within 500 tokens.
+                """.formatted(safeRole) + RESULT_FORMAT;
 
         var answerOptions = buildAnswerOptions();
 
@@ -211,16 +217,10 @@ public class ChatAgentService {
                                             Always use english language for the response.
                                             Use only tool results from this conversation and user-provided text.
                                             Never guess.
-                                            For greetings, reply briefly with no headers.
-                                            For normal questions, use:
-                                            Organization: NC-QA
-                                            Project: ...
-                                            Version: ...
-                                            Then include count, table if needed, and one short summary.
                                             If required data is missing, say:
                                             I don't have enough data from tools to answer that.
                                             Then ask one short clarifying question.
-                                            """)
+                                            """ + RESULT_FORMAT)
                                     .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, convId))
                                     .tools(bugTools)
                                     .user(fallbackQuestion)

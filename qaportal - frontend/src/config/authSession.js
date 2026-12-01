@@ -100,25 +100,19 @@ async function endSession(reason) {
   const protection = await getCsrfRequestToken({ force: true });
   const query = reason === "session_expired" ? "?reason=session_expired" : "";
   const response = await sessionFetch(`/api/auth/logout${query}`, {
-    method: "POST", credentials: "same-origin",
-    headers: { [protection.headerName]: protection.token },
+    method: "POST", credentials: "same-origin", mode: "same-origin",
+    referrerPolicy: "same-origin", redirect: "error",
+    headers: { Accept: "application/json", [protection.headerName]: protection.token },
   });
   if (!response.ok && response.status !== 401) throw new Error("Unable to sign out. Please try again.");
+  return response;
 }
 
 export async function logout() {
-  const protection = await getCsrfRequestToken({ force: true });
+  const response = await endSession("manual_logout");
+  const destination = response.headers.get("Location") || "/login?reason=manual_logout";
   endLocalSession("manual_logout");
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = "/api/auth/logout";
-  const csrfField = document.createElement("input");
-  csrfField.type = "hidden";
-  csrfField.name = protection.parameterName || "_csrf";
-  csrfField.value = protection.token;
-  form.appendChild(csrfField);
-  document.body.appendChild(form);
-  form.submit();
+  window.location.replace(destination);
 }
 
 export async function expireSession() {

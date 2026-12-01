@@ -46,11 +46,13 @@ public class AzureDevOpsWebhookEventPublisher {
     }
 
     public void publishAzureDevOpsEvent(Map<String, Object> event) {
+        // The refresh signal reaches all connected projects. Keep work-item details in project APIs.
+        Map<String, Object> notification = Map.of("eventType", event.get("eventType"));
         for (SseEmitter emitter : emitters) {
             try {
                 emitter.send(SseEmitter.event()
                         .name("azure-devops-workitem")
-                        .data(event));
+                        .data(notification));
             } catch (IOException | IllegalStateException ex) {
                 emitters.remove(emitter);
             }

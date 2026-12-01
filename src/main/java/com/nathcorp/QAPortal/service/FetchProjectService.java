@@ -19,13 +19,19 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -43,6 +49,8 @@ public class FetchProjectService {
     private static final String WEBHOOK_CONSUMER_ACTION_ID =
             "httpRequest";
 
+    private static final List<String> WORK_ITEM_EVENTS = List.of("workitem.created", "workitem.updated");
+
     private static final String WEBHOOK_RESOURCE_VERSION = "1.0";
 
     private final RestTemplate http;
@@ -54,7 +62,7 @@ public class FetchProjectService {
     private final String subscriptionsUrl;
     private final String webhookTargetUrl;
     private final String webhookSecret;
-    private final String webhookEventType;
+
     private final boolean autoCreateWebhooks;
 
     public FetchProjectService(
@@ -75,9 +83,6 @@ public class FetchProjectService {
             @Value("${qaportal.webhook.secret}")
             String webhookSecret,
 
-            @Value("${azure.webhooks.event-type:workitem.created}")
-            String webhookEventType,
-
             @Value("${azure.webhooks.auto-create-enabled:true}")
             boolean autoCreateWebhooks
     ) {
@@ -96,16 +101,8 @@ public class FetchProjectService {
                 "azure.webhooks.subscriptions-url"
         );
 
-        this.webhookTargetUrl = requireConfiguration(
-                webhookTargetUrl,
-                "azure.webhooks.target-url"
-        );
+        this.webhookTargetUrl = normalizeUrl(requireConfiguration(webhookTargetUrl, "azure.webhooks.target-url"));
         this.webhookSecret = requireConfiguration(webhookSecret, "qaportal.webhook.secret");
-
-        this.webhookEventType = requireConfiguration(
-                webhookEventType,
-                "azure.webhooks.event-type"
-        );
 
         this.autoCreateWebhooks = autoCreateWebhooks;
     }
@@ -253,28 +250,24 @@ public class FetchProjectService {
             HttpEntity<Void> request =
                     new HttpEntity<>(headers);
 
-            ResponseEntity<ProjectsResponse> response =
-                    http.exchange(
-                            projectsUrl,
-                            HttpMethod.GET,
-                            request,
-                            ProjectsResponse.class
-                    );
-
-            ProjectsResponse projectsResponse =
-                    response.getBody();
-
-            if (projectsResponse == null
-                    || projectsResponse.getValue() == null) {
-
-                return createEmptyProjectsResponse();
+            var projects = new ArrayList<ProjectsResponse.Project>();
+            var seenTokens = new HashSet<String>();
+            var pageUrl = java.net.URI.create(projectsUrl);
+            while (true) {
+                var response = http.exchange(pageUrl, HttpMethod.GET, request, ProjectsResponse.class);
+                var page = response.getBody();
+                if (page != null && page.getValue() != null) projects.addAll(page.getValue());
+                String next = response.getHeaders().getFirst("x-ms-continuationtoken");
+                if (next == null || next.isBlank()) break;
+                if (!seenTokens.add(next)) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Azure DevOps returned a repeated project continuation token");
+                pageUrl = UriComponentsBuilder.fromUriString(projectsUrl)
+                        .replaceQueryParam("continuationToken", "{token}").encode().buildAndExpand(next).toUri();
             }
-
-            projectsResponse.setCount(
-                    projectsResponse.getValue().size()
-            );
-
-            return projectsResponse;
+            ProjectsResponse result = new ProjectsResponse();
+            result.setValue(projects);
+            result.setCount(projects.size());
+            return result;
 
         } catch (HttpStatusCodeException exception) {
             throw mapAzureDevOpsException(
@@ -387,13 +380,14 @@ public class FetchProjectService {
      *
      * This method must only be called after ADMIN validation.
      */
-    private void ensureWebhookForAllProjects(
+    private synchronized void ensureWebhookForAllProjects(
             ProjectsResponse projectsResponse,
             HttpHeaders headers
     ) {
         JsonNode existingSubscriptions =
                 getExistingWebhookSubscriptions(headers);
 
+        var syncedProjects = new HashSet<String>();
         for (var project : projectsResponse.getValue()) {
             if (project == null || project.getId() == null) {
                 log.warn(
@@ -406,6 +400,9 @@ public class FetchProjectService {
 
             String projectId =
                     project.getId().toString();
+            if (!syncedProjects.add(projectId.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
 
             String projectName =
                     project.getName() != null
@@ -413,28 +410,9 @@ public class FetchProjectService {
                             ? project.getName()
                             : projectId;
 
-            boolean webhookAlreadyExists =
-                    webhookExistsForProject(
-                            existingSubscriptions,
-                            projectId
-                    );
-
-            if (webhookAlreadyExists) {
-                log.info(
-                        "Webhook already exists: "
-                                + "project={}, projectId={}",
-                        projectName,
-                        projectId
-                );
-
-                continue;
+            for (String eventType : WORK_ITEM_EVENTS) {
+                syncWebhook(existingSubscriptions, projectId, projectName, eventType, headers);
             }
-
-            createWebhookForProject(
-                    projectId,
-                    projectName,
-                    headers
-            );
         }
     }
 
@@ -477,201 +455,67 @@ public class FetchProjectService {
         }
     }
 
-    /**
-     * Checks whether a matching webhook already exists
-     * for the supplied project.
-     */
-    private boolean webhookExistsForProject(
-            JsonNode subscriptionsResponse,
-            String projectId
-    ) {
-        JsonNode subscriptions =
-                subscriptionsResponse.path("value");
-
+    private void syncWebhook(JsonNode existingSubscriptions, String projectId, String projectName,
+            String eventType, HttpHeaders headers) {
+        var subscriptions = existingSubscriptions.path("value");
         if (!subscriptions.isArray()) {
-            return false;
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid Azure DevOps subscription list");
         }
 
-        String normalizedTargetUrl =
-                normalizeUrl(webhookTargetUrl);
-
-        for (JsonNode subscription : subscriptions) {
-            String existingEventType =
-                    subscription
-                            .path("eventType")
-                            .asText();
-
-            String existingConsumerId =
-                    subscription
-                            .path("consumerId")
-                            .asText();
-
-            String existingConsumerActionId =
-                    subscription
-                            .path("consumerActionId")
-                            .asText();
-
-            String existingProjectId =
-                    subscription
-                            .path("publisherInputs")
-                            .path("projectId")
-                            .asText();
-
-            String existingTargetUrl =
-                    subscription
-                            .path("consumerInputs")
-                            .path("url")
-                            .asText();
-
-            boolean matches =
-                    webhookEventType.equals(
-                            existingEventType
-                    )
-                            && WEBHOOK_CONSUMER_ID.equals(
-                            existingConsumerId
-                    )
-                            && WEBHOOK_CONSUMER_ACTION_ID.equals(
-                            existingConsumerActionId
-                    )
-                            && projectId.equalsIgnoreCase(
-                            existingProjectId
-                    )
-                            && normalizedTargetUrl.equals(
-                            normalizeUrl(existingTargetUrl)
-                    );
-
-            if (matches) {
-                return true;
+        // A stable choice lets later syncs safely resume after a partially completed cleanup.
+        var ids = new TreeSet<UUID>();
+        for (var subscription : subscriptions) {
+            if (WEBHOOK_PUBLISHER_ID.equals(subscription.path("publisherId").asText())
+                    && WEBHOOK_CONSUMER_ID.equals(subscription.path("consumerId").asText())
+                    && WEBHOOK_CONSUMER_ACTION_ID.equals(subscription.path("consumerActionId").asText())
+                    && eventType.equals(subscription.path("eventType").asText())
+                    && projectId.equalsIgnoreCase(subscription.path("publisherInputs").path("projectId").asText())
+                    && webhookTargetUrl.equals(normalizeUrl(subscription.path("consumerInputs").path("url").asText()))) {
+                ids.add(UUID.fromString(subscription.path("id").asText()));
             }
         }
 
-        return false;
-    }
-
-    /**
-     * Creates an Azure DevOps webhook for one project.
-     *
-     * This method is reachable only for ADMIN users.
-     */
-    private void createWebhookForProject(
-            String projectId,
-            String projectName,
-            HttpHeaders headers
-    ) {
-        Map<String, Object> publisherInputs =
-                new LinkedHashMap<>();
-
-        publisherInputs.put(
-                "projectId",
-                projectId
-        );
-
-        Map<String, Object> consumerInputs =
-                new LinkedHashMap<>();
-
-        consumerInputs.put(
-                "url",
-                webhookTargetUrl
-        );
-        consumerInputs.put("httpHeaders", "X-QAPortal-Webhook-Secret:" + webhookSecret);
-
-        Map<String, Object> requestBody =
-                new LinkedHashMap<>();
-
-        requestBody.put(
-                "publisherId",
-                WEBHOOK_PUBLISHER_ID
-        );
-
-        requestBody.put(
-                "eventType",
-                webhookEventType
-        );
-
-        requestBody.put(
-                "resourceVersion",
-                WEBHOOK_RESOURCE_VERSION
-        );
-
-        requestBody.put(
-                "consumerId",
-                WEBHOOK_CONSUMER_ID
-        );
-
-        requestBody.put(
-                "consumerActionId",
-                WEBHOOK_CONSUMER_ACTION_ID
-        );
-
-        requestBody.put(
-                "publisherInputs",
-                publisherInputs
-        );
-
-        requestBody.put(
-                "consumerInputs",
-                consumerInputs
-        );
+        UUID existingId = ids.pollFirst();
+        var payload = new LinkedHashMap<String, Object>();
+        payload.put("publisherId", WEBHOOK_PUBLISHER_ID);
+        payload.put("consumerId", WEBHOOK_CONSUMER_ID);
+        payload.put("consumerActionId", WEBHOOK_CONSUMER_ACTION_ID);
+        payload.put("resourceVersion", WEBHOOK_RESOURCE_VERSION);
+        payload.put("eventType", eventType);
+        payload.put("publisherInputs", Map.of("projectId", projectId));
+        payload.put("consumerInputs", Map.of("url", webhookTargetUrl,
+                "httpHeaders", "X-QAPortal-Webhook-Secret:" + webhookSecret));
 
         try {
-            HttpEntity<Map<String, Object>> request =
-                    new HttpEntity<>(
-                            requestBody,
-                            headers
-                    );
+            var request = new HttpEntity<>(payload, headers);
+            if (existingId == null) {
+                http.exchange(subscriptionsUrl, HttpMethod.POST, request, Void.class);
+            } else {
+                payload.put("id", existingId);
+                payload.put("status", "enabled");
+                http.exchange(subscriptionUri(existingId), HttpMethod.PUT, request, Void.class);
+            }
 
-            ResponseEntity<String> response =
-                    http.exchange(
-                            subscriptionsUrl,
-                            HttpMethod.POST,
-                            request,
-                            String.class
-                    );
-
-            JsonNode responseBody =
-                    parseAdoJson(
-                            response.getBody(),
-                            "create webhook for project " + projectName
-                    );
-
-            String subscriptionId =
-                    responseBody.path("id").asText("");
-
-            log.info(
-                    "Webhook created successfully: "
-                            + "project={}, projectId={}, "
-                            + "subscriptionId={}",
-                    projectName,
-                    projectId,
-                    subscriptionId
-            );
-
+            for (UUID duplicate : ids) {
+                try {
+                    http.exchange(subscriptionUri(duplicate), HttpMethod.DELETE, new HttpEntity<>(headers), Void.class);
+                } catch (org.springframework.web.client.HttpClientErrorException.NotFound alreadyRemoved) {
+                    // Another sync may already have removed this duplicate.
+                }
+            }
         } catch (HttpStatusCodeException exception) {
-            log.error(
-                    "Unable to create webhook: "
-                            + "project={}, projectId={}, "
-                            + "status={}, body={}",
-                    projectName,
-                    projectId,
-                    exception.getStatusCode(),
-                    truncate(
-                            exception.getResponseBodyAsString()
-                    )
-            );
-
-            throw mapAzureDevOpsException(
-                    exception,
-                    "create webhook for project "
-                            + projectName
-            );
-
+            // Azure may echo webhook credentials in an error body.
+            log.warn("Webhook sync failed for project {} and event {} with status {}", projectId,
+                    eventType, exception.getStatusCode());
+            throw new ResponseStatusException(exception.getStatusCode(),
+                    "Unable to synchronize " + eventType + " webhook for project " + projectName);
         } catch (RestClientException exception) {
-            throw mapAzureDevOpsConnectionException(
-                    exception,
-                    "create webhook for project "
-                            + projectName
-            );
+            throw mapAzureDevOpsConnectionException(exception, "synchronize webhook for project " + projectName);
         }
+    }
+
+    private URI subscriptionUri(UUID id) {
+        return UriComponentsBuilder.fromUriString(subscriptionsUrl).pathSegment(id.toString()).build(true).toUri();
     }
 
     private JsonNode parseAdoJson(String body, String operation) {
@@ -900,18 +744,19 @@ public class FetchProjectService {
             return "";
         }
 
-        String normalized =
-                value.trim();
-
-        while (normalized.endsWith("/")) {
-            normalized =
-                    normalized.substring(
-                            0,
-                            normalized.length() - 1
-                    );
+        var builder = UriComponentsBuilder.fromUriString(value.trim()).replaceQueryParam("secret");
+        var uri = builder.build();
+        if (uri.getHost() != null && uri.getScheme() != null) {
+            builder.host(uri.getHost().toLowerCase(Locale.ROOT)).scheme(uri.getScheme().toLowerCase(Locale.ROOT));
+            if (("https".equalsIgnoreCase(uri.getScheme()) && uri.getPort() == 443)
+                    || ("http".equalsIgnoreCase(uri.getScheme()) && uri.getPort() == 80)) {
+                builder.port(-1);
+            }
         }
-
-        return normalized;
+        if (uri.getPath() != null) {
+            builder.replacePath(uri.getPath().replaceFirst("/+$", ""));
+        }
+        return builder.build().toUriString();
     }
 
     /**

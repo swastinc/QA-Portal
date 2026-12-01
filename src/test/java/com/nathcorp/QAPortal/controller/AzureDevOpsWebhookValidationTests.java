@@ -52,10 +52,47 @@ class AzureDevOpsWebhookValidationTests {
 
     private String valid() { return event("workitem.created", "{\"id\":42}"); }
 
+    @Test void acceptsServiceHookCreationDeliveryWithNumericFieldsAndContainerIds() throws Exception {
+        String body = """
+                {"subscriptionId":"sub-1","notificationId":1,"id":"event-470","eventType":"workitem.created",
+                 "publisherId":"tfs","createdDate":"%s","resourceVersion":"1.0",
+                 "message":{"text":"Bug #470 (Example) created","html":"<b>Example</b>","markdown":"**Example**"},
+                 "detailedMessage":{"text":"Created\\r\\n- State: New"},
+                 "resource":{"id":470,"rev":1,"fields":{"System.TeamProject":"Example","System.WorkItemType":"Bug",
+                 "System.AssignedTo":"Engineer <engineer@example.com>","System.CommentCount":0,
+                 "Microsoft.VSTS.Common.Priority":2,"System.State":"New","System.Title":"Example","System.Tags":"1.0.0; Test"},
+                 "multilineFieldsFormat":{},"_links":{"self":{"href":"https://dev.azure.com/example/_apis/wit/workItems/470"}}},
+                 "resourceContainers":{"project":{"id":"project-1","baseUrl":"https://dev.azure.com/example/"},
+                 "collection":{"id":"collection-1"},"account":{"id":"account-1"}}}
+                """.formatted(OffsetDateTime.now());
+        mvc.perform(post(PATH).remoteAddress("127.0.0.1:13897").header("X-QAPortal-Webhook-Secret", SECRET)
+                        .contentType("application/json; charset=utf-8").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.workItemId").value("470"));
+        verify(publisher).publishAzureDevOpsEvent(anyMap());
+    }
+
     private org.springframework.test.web.servlet.ResultActions send(String body) throws Exception {
         return mvc.perform(post(PATH).remoteAddress("127.0.0.1")
                 .header("X-QAPortal-Webhook-Secret", SECRET)
                 .contentType("application/json").content(body));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"192.0.2.5:13897", "localhost:13897", "127.0.0.1:invalid", "127.0.0.1:99999",
+            "127.0.0.1:", "127.0.0.1,192.0.2.1"})
+    void deniesInvalidOrUnlistedPeerEvenWithForwardedHeader(String peer) throws Exception {
+        mvc.perform(post(PATH).remoteAddress(peer).header("X-Forwarded-For", "127.0.0.1")
+                        .header("X-QAPortal-Webhook-Secret", SECRET).contentType("application/json").content(valid()))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(publisher);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2001:db8::1", "[2001:db8::1]:13897"})
+    void matchesIpv6PeersWithAndWithoutPort(String peer) {
+        var request = new MockHttpServletRequest();
+        request.setRemoteAddr(peer);
+        new WebhookRequestVerifier(SECRET, "2001:db8::/64").authenticate(SECRET, request);
     }
 
     @ParameterizedTest

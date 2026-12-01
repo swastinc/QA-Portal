@@ -42,21 +42,28 @@ class LimitedResponsesChatModelTests {
                 new org.springframework.ai.chat.messages.SystemMessage("Follow the security instructions."),
                 new org.springframework.ai.chat.messages.UserMessage("OLD_HISTORY_MARKER " + "old ".repeat(4000)),
                 new org.springframework.ai.chat.messages.AssistantMessage("An older answer."),
+                new org.springframework.ai.chat.messages.UserMessage("RECENT_PROJECT_MARKER"),
+                new org.springframework.ai.chat.messages.AssistantMessage("Project selected."),
                 new org.springframework.ai.chat.messages.UserMessage("CURRENT_QUESTION_MARKER List my assigned builds."));
         assertEquals("OK", model.call(new org.springframework.ai.chat.prompt.Prompt(messages)).getResult().getOutput().getText());
 
+        String requestBody = readBody(captured.getValue());
+        assertTrue(requestBody.contains("Follow the security instructions."));
+        assertTrue(requestBody.contains("CURRENT_QUESTION_MARKER"));
+        assertTrue(requestBody.contains("RECENT_PROJECT_MARKER"));
+        assertFalse(requestBody.contains("OLD_HISTORY_MARKER"));
+        verify(quota).reserve();
+    }
+
+    private static String readBody(java.net.http.HttpRequest request) throws Exception {
         var subscriber = java.net.http.HttpResponse.BodySubscribers.ofString(java.nio.charset.StandardCharsets.UTF_8);
-        captured.getValue().bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+        request.bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
             public void onSubscribe(java.util.concurrent.Flow.Subscription s) { subscriber.onSubscribe(s); }
             public void onNext(java.nio.ByteBuffer b) { subscriber.onNext(List.of(b)); }
             public void onError(Throwable t) { subscriber.onError(t); }
             public void onComplete() { subscriber.onComplete(); }
         });
-        String requestBody = subscriber.getBody().toCompletableFuture().get();
-        assertTrue(requestBody.contains("Follow the security instructions."));
-        assertTrue(requestBody.contains("CURRENT_QUESTION_MARKER"));
-        assertFalse(requestBody.contains("OLD_HISTORY_MARKER"));
-        verify(quota).reserve();
+        return subscriber.getBody().toCompletableFuture().get();
     }
 
     @Test void parsesTextAndToolsButRejectsTruncatedJson() throws Exception {
@@ -132,14 +139,18 @@ class LimitedResponsesChatModelTests {
         verify(http, times(2)).send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(java.net.http.HttpResponse.BodyHandler.class));
     }
 
-    @Test void executesBugLookupWithProjectAndVersionBeforeAnswering() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 200})
+    void executesBugLookupWithProjectAndVersionBeforeAnswering(int count) throws Exception {
         var bugs = mock(FetchBugDetailsService.class);
         var auth = mock(AuthorizationContextHolder.class);
         var obo = mock(OboTokenService.class);
         when(auth.getAuthorizationHeader()).thenReturn("Bearer test");
         when(obo.requireBackendOrAdoAuthorizationHeader("Bearer test")).thenReturn("Bearer test");
         var data = new com.nathcorp.QAPortal.dto.BugDetailsResponse();
-        data.setValue(List.of());
+        var bug = new com.nathcorp.QAPortal.dto.BugItem();
+        bug.setTitle("Example bug");
+        data.setValue(Collections.nCopies(count, bug));
         when(bugs.getChatBugDetails("Bearer test", "NC-QA", "NCAssure Test", "1.0.0", null)).thenReturn(data);
         var mcp = new McpTools(bugs,null,null,null,null,null,obo,auth,null);
         var http = mock(java.net.http.HttpClient.class);
@@ -154,11 +165,25 @@ class LimitedResponsesChatModelTests {
         when(second.body()).thenReturn(mapper.writeValueAsString(Map.of("status", "completed", "output", List.of(
                 Map.of("type", "message", "content", List.of(Map.of("type", "output_text", "text",
                         "Organization: NC-QA\nProject: NCAssure Test\nVersion: 1.0.0\nCount: 0")))))));
-        when(http.send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(java.net.http.HttpResponse.BodyHandler.class)))
+        var requests = org.mockito.ArgumentCaptor.forClass(java.net.http.HttpRequest.class);
+        when(http.send(requests.capture(), org.mockito.ArgumentMatchers.any(java.net.http.HttpResponse.BodyHandler.class)))
                 .thenReturn(first, second);
         var service = new ChatAgentService(ChatClient.create(model), mcp, auth, "gpt-6-luna");
         String answer = service.ask(null, "list all the bugs in NCAssure Test 1.0.0", "QAENGINEER", "Bearer test");
         assertTrue(answer.contains("Count: 0"));
+        var followup = mapper.readTree(readBody(requests.getValue()));
+        LimitedResponsesChatModel.validateInput(mapper.writeValueAsString(Map.of(
+                "tools", followup.get("tools"), "input", followup.get("input"))));
+        if (count > 0) {
+            assertTrue(followup.path("tools").isEmpty());
+            var input = followup.path("input");
+            var output = input.get(input.size() - 1);
+            assertEquals("lookup1", output.path("call_id").asText());
+            var preview = mapper.readTree(output.path("output").asText());
+            assertEquals(count, preview.path("returnedRows").asInt());
+            assertFalse(preview.path("preview").isEmpty());
+            assertTrue(preview.path("preview").size() < count);
+        }
         verify(bugs).getChatBugDetails("Bearer test", "NC-QA", "NCAssure Test", "1.0.0", null);
         verify(quota, times(2)).reserve();
     }

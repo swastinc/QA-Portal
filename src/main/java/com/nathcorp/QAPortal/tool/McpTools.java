@@ -72,20 +72,7 @@ public class McpTools {
         }
     }
 
-    @Tool(description = """
-          Get the central repository entry for a given project from DB.
-
-          Use this tool when the user asks:
-          - what is the repo for <project>?
-          - show central repo link for <project>
-          - open repo for <project>
-
-          Input:
-          - projectName: exact project name
-
-          Returns:
-          - CentralRepo object if found, otherwise null
-          """)
+    @Tool(description = "Find a central repository entry by exact project name.")
     public CentralRepo get_central_repo(String projectName) {
         if (projectName == null || projectName.isBlank()) {
             return null;
@@ -94,18 +81,7 @@ public class McpTools {
         return centralRepoService.getCentralRepo(projectName.trim());
     }
 
-    @Tool(description = """
-          Fetch all Azure DevOps projects for the NC-QA organization.
-          Uses the current request's backend API token and OBO flow.
-
-          Use this tool when the user asks:
-          - list all projects
-          - show available projects
-          - what projects exist
-
-          Returns:
-          ProjectId, Name, Description, State, Visibility, LastUpdateTime
-          """)
+    @Tool(description = "List Azure DevOps projects in NC-QA.")
     public ProjectsResponse get_all_projects() {
         String authorizationHeader = getAuthorizationHeader();
         return projectService.getAllProjects(authorizationHeader);
@@ -115,24 +91,7 @@ public class McpTools {
 
     @Tool(
             name = "ado_create_bug",
-            description = """
-                    Create a Bug work item in Azure DevOps.
-
-                    Required fields:
-                    - project
-                    - title
-                    - reproSteps
-                    - assignedTo
-
-                    Optional fields:
-                    - priority
-                    - severity
-                    - tags
-
-                    Notes:
-                    - tags should include the version tag and buildName tag when the bug belongs to a specific build.
-                    - Multiple tags should be passed as comma-separated or semicolon-separated values.
-                    """
+            description = "Create a bug with project, title, reproSteps and assignedTo. Optional priority, severity and tags. Include version and build tags when applicable."
     )
     public Map<String, Object> adoCreateBug(CreateBugArgs args) {
         String authorizationHeader = getAuthorizationHeader();
@@ -150,23 +109,7 @@ public class McpTools {
         );
     }
 
-    @Tool(description = """
-          Fetch Bug work items from Azure DevOps for the NC-QA organization,
-          for a given project, version, and build name.
-
-          Important mapping:
-          - version maps to a work item tag.
-          - buildName also maps to a work item tag.
-          - When both version and buildName are provided, both tags must match.
-
-          Parameters:
-          - project: Azure DevOps project name.
-          - version: version tag filter. Example: 1.0.0, 2026.06.24, v1.
-          - buildName: build name tag filter. Example: QA-Build-123, Android-Build, Sprint-24-Build.
-
-          Returns:
-          WorkItemId, Title, State, Severity, assignedTo, ChangedDate, ChangedBy(UserName,UserEmail), Tags.
-          """)
+    @Tool(description = "List bugs by project and version tag. If buildName is supplied, require both tags.")
     public BugDetailsResponse get_bugs(
             String project,
             String version,
@@ -183,24 +126,7 @@ public class McpTools {
         );
     }
 
-    @Tool(description = """
-          Fetch available approved builds that are NOT pending approval.
-
-          These builds represent available QA-ready builds/versions.
-
-          Parameters:
-          - projectName: optional filter builds by project name.
-          - devManagerEmail: optional dev manager email.
-
-          Use this tool when the user asks:
-          - what versions are available
-          - list approved builds
-          - show builds ready for QA
-          - show available build names for a project
-
-          Returns:
-          BuildId, ProjectName, BuildName, Version, IsPendingApproval, CreatedDate, QaAssignee.
-          """)
+    @Tool(description = "List approved QA-ready builds, optionally filtered by project or development manager.")
     public Iterable<BuildDto> get_available_builds(
             String projectName,
             String devManagerEmail
@@ -215,23 +141,7 @@ public class McpTools {
         );
     }
 
-    @Tool(description = """
-          Returns bug severity counts Critical/High/Medium/Low for the NC-QA organization,
-          for a given project, version, and build name.
-
-          Important mapping:
-          - version maps to a work item tag.
-          - buildName also maps to a work item tag.
-          - When both version and buildName are provided, both tags must match.
-
-          Parameters:
-          - project: Azure DevOps project name.
-          - version: version tag filter. Required for severity counts.
-          - buildName: build name tag filter.
-
-          Output format:
-          {"Critical": <n>, "High": <n>, "Medium": <n>, "Low": <n>}
-          """)
+    @Tool(description = "Count bugs by severity for a project and required version tag, optionally filtered by buildName.")
     public Map<String, Long> get_bug_severity_count(
             String project,
             String version,
@@ -250,23 +160,7 @@ public class McpTools {
 
     // ---------------- ISSUE TOOLS ----------------
 
-    @Tool(description = """
-          Fetch Issue work items from Azure DevOps Analytics for the NC-QA organization,
-          for a given project, version, and build name.
-
-          Important mapping:
-          - version maps to a work item tag.
-          - buildName also maps to a work item tag.
-          - When both version and buildName are provided, both tags must match.
-
-          Parameters:
-          - project: Azure DevOps project name.
-          - version: version tag filter. Example: 1.0.0, 2026.06.24, v1.
-          - buildName: build name tag filter. Example: QA-Build-123, Android-Build, Sprint-24-Build.
-
-          Returns:
-          WorkItemId, Title, State, ChangedDate, ChangedBy(UserName,UserEmail), Tags.
-          """)
+    @Tool(description = "List issues by project, version tag and optional buildName tag. Both supplied tags must match.")
     public IssueDetailsResponse get_issues(
             String project,
             String version,
@@ -285,17 +179,7 @@ public class McpTools {
 
     // ---------------- ACTIVITY LOG TOOLS ----------------
 
-    @Tool(description = """
-          Create an activity log entry in the database.
-
-          Parameters:
-          - actionType: short action name, for example CHAT_QUERY, BUGS_FETCH, ISSUES_FETCH, SEVERITY_COUNT.
-          - username: who triggered it.
-          - details: short description, do NOT include tokens or secrets.
-
-          Returns:
-          OK
-          """)
+    @Tool(description = "Record an activity with action, actor and brief details. Exclude secrets and tokens.")
     public String create_activity_log(
             String actionType,
             String username,
@@ -305,43 +189,19 @@ public class McpTools {
         return "OK";
     }
 
-    @Tool(description = """
-          Fetch all activity logs from the database.
-
-          Returns:
-          list of ActivityLog.
-          """)
+    @Tool(description = "Read all activity logs.")
     public List<ActivityLog> get_activity_logs() {
         return activityLogService.getAllLogs();
     }
 
-    @Tool(description = """
-          Fetch the most recent activity logs.
-
-          Parameter:
-          - limit: number of recent logs to return. Example: 20.
-
-          Returns:
-          list of ActivityLog.
-          """)
+    @Tool(description = "Read the most recent activity logs up to the requested limit.")
     public List<ActivityLog> get_recent_activity_logs(int limit) {
         List<ActivityLog> all = activityLogService.getAllLogs();
         int n = Math.max(0, Math.min(limit, all.size()));
         return all.subList(0, n);
     }
 
-    @Tool(description = """
-    Returns recently released (approved) builds.
-
-    Use this tool when the user asks:
-    - any build released last week
-    - latest released builds
-    - builds released yesterday
-    - builds released today
-    - recent build releases
-    
-    Project name is optional. If omitted, builds from all projects are returned.
-    """)
+    @Tool(description = "List recently approved builds across projects.")
     public List<BuildDto> get_recent_builds() {
 
         Iterable<BuildDto> builds =

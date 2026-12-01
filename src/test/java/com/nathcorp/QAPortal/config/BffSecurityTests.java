@@ -337,6 +337,20 @@ class BffSecurityTests {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test void portalLogoutConfirmsInvalidationBeforeNavigatingToEntra() throws Exception {
+        var session = session();
+        var response = mvc.perform(post("/api/auth/logout").session(session)
+                        .header("Accept", "application/json").with(csrf().asHeader()))
+                .andExpect(status().isNoContent()).andReturn().getResponse();
+        assertTrue(session.isInvalid());
+        String location = response.getHeader("Location");
+        assertTrue(location.startsWith("https://id.example/logout?"));
+        assertTrue(location.contains("client_id=portal"));
+        assertTrue(location.contains("post_logout_redirect_uri="));
+        assertFalse(location.contains("id_token_hint"));
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+    }
+
     @Test void expiredIdleLogoutClearsOnlyTheAppSession() throws Exception {
         var session = session();
         var response = mvc.perform(post("/api/auth/logout").param("reason", "session_expired")

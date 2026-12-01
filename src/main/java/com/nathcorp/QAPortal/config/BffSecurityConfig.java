@@ -22,6 +22,7 @@ import org.springframework.security.oauth2.client.oidc.web.logout.OidcClientInit
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -106,8 +107,8 @@ public class BffSecurityConfig {
             }
         };
         var oidcLogout = new OidcClientInitiatedLogoutSuccessHandler(registrations);
-        oidcLogout.setPostLogoutRedirectUri(postLogoutRedirectUri.isBlank()
-                ? portalUrl + "/login" : postLogoutRedirectUri);
+        String signedOutPage = postLogoutRedirectUri.isBlank() ? portalUrl + "/login" : postLogoutRedirectUri;
+        oidcLogout.setPostLogoutRedirectUri(signedOutPage);
 
         http.securityContext(context -> context.securityContextRepository(new HttpSessionSecurityContextRepository()))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
@@ -173,7 +174,22 @@ public class BffSecurityConfig {
                                 response.setStatus(204);
                             } else {
                                 LoginPromptCookie.set(response, "select_account", secure);
-                                oidcLogout.onLogoutSuccess(request, response, authentication);
+                                if ("application/json".equals(request.getHeader("Accept"))) {
+                                    // Return only public navigation data. The browser visits Entra after the POST succeeds.
+                                    var registration = registrations.findByRegistrationId("entra");
+                                    var endpoint = registration.getProviderDetails().getConfigurationMetadata().get("end_session_endpoint");
+                                    String destination = signedOutPage;
+                                    if (authentication != null && endpoint instanceof String url && !url.isBlank()) {
+                                        destination = UriComponentsBuilder.fromUriString(url)
+                                                .queryParam("client_id", "{client}")
+                                                .queryParam("post_logout_redirect_uri", "{page}")
+                                                .encode().buildAndExpand(registration.getClientId(), signedOutPage).toUriString();
+                                    }
+                                    response.setHeader("Location", destination);
+                                    response.setStatus(204);
+                                } else {
+                                    oidcLogout.onLogoutSuccess(request, response, authentication);
+                                }
                             }
                         }))
                 .addFilterBefore(new ApiRateLimitFilter(rateLimits), org.springframework.security.web.csrf.CsrfFilter.class)

@@ -14,7 +14,11 @@ COPY . .
 # Only public Vite values may be supplied at build time. Secrets must stay in
 # the backend runtime environment and must never use a VITE_ prefix.
 ARG VITE_ORGANIZATION=NC-QA
-ENV VITE_ORGANIZATION=${VITE_ORGANIZATION}
+ARG VITE_ADMIN_NAME=Admin
+ARG VITE_ADMIN_EMAIL=""
+ENV VITE_ORGANIZATION=${VITE_ORGANIZATION} \
+    VITE_ADMIN_NAME=${VITE_ADMIN_NAME} \
+    VITE_ADMIN_EMAIL=${VITE_ADMIN_EMAIL}
 
 # Build (Vite outputs to /app/dist)
 RUN pnpm build

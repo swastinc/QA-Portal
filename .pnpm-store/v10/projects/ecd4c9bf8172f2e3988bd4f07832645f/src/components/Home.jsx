@@ -955,7 +955,7 @@ export default function HomePage() {
     try {
       await logout();
     } catch {
-      console.error("Logout failed");
+      window.alert("The portal could not confirm sign-out. Please try again.");
     }
   };
 
@@ -1921,6 +1921,8 @@ export default function HomePage() {
                   </div>
 
                   <div className="relative z-[200] flex items-center justify-end gap-2 shrink-0 self-start overflow-visible sm:gap-3 sm:self-auto">
+                    <AzureDevOpsUpdateNotifier />
+
                     {/* Notification bell */}
                     <div ref={notificationsPanelRef} className="relative z-[300] overflow-visible">
                       <button
@@ -2059,8 +2061,6 @@ export default function HomePage() {
                         </div>
                       )}
                     </div>
-
-                    <AzureDevOpsUpdateNotifier />
 
                     <div ref={profileCardRef} className="relative z-[300] overflow-visible">
                       <button
