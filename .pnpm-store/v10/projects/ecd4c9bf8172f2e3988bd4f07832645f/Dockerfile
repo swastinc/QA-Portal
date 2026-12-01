@@ -1,48 +1,23 @@
 # ---------- build stage ----------
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 
-# (Optional but common) native build deps for packages like sharp/canvas/bcrypt
-RUN apk add --no-cache python3 make g++
+RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 
-# Copy manifests first (cache-friendly)
-COPY package*.json ./
-
-# Install deps with fallback:
-# - If lock exists: try npm ci
-# - If npm ci fails: remove lock and use npm install
-RUN set -eux; \
-    echo "Node=$(node -v) NPM=$(npm -v)"; \
-    ls -la; \
-    if [ -f package-lock.json ]; then \
-      echo "✅ package-lock.json found -> trying npm ci"; \
-      npm ci --no-audit --fund=false \
-      || (echo "⚠️ npm ci failed -> removing lockfile and running npm install"; \
-          rm -f package-lock.json; \
-          npm install --no-audit --fund=false); \
-    else \
-      echo "⚠️ No package-lock.json -> running npm install"; \
-      npm install --no-audit --fund=false; \
-    fi
+# A frozen lockfile prevents deployment builds from silently changing dependencies.
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 # Copy source
 COPY . .
 
-# Choose which env file to bake into build (safe)
-ARG ENV_FILE=.env.production
-ARG VITE_ORGANIZATION
-RUN set -eux; \
-    if [ -f "$ENV_FILE" ]; then \
-      echo "✅ Using env file: $ENV_FILE"; \
-      cp "$ENV_FILE" .env; \
-    else \
-      echo "⚠️ ENV file '$ENV_FILE' not found, continuing"; \
-    fi
+# Only public Vite values may be supplied at build time. Secrets must stay in
+# the backend runtime environment and must never use a VITE_ prefix.
+ARG VITE_ORGANIZATION=NC-QA
+ENV VITE_ORGANIZATION=${VITE_ORGANIZATION}
 
 # Build (Vite outputs to /app/dist)
-RUN set -eux; \
-    if [ -n "${VITE_ORGANIZATION:-}" ]; then export VITE_ORGANIZATION; fi; \
-    npm run build
+RUN pnpm build
 
 # ---------- runtime stage ----------
 FROM node:22-alpine

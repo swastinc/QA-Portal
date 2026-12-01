@@ -21,3 +21,7 @@ yarn-error.log*
 .vscode
 .idea
 .DS_Store
+
+# Never send local environment files or credentials into the frontend build.
+.env
+.env.*

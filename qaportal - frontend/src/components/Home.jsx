@@ -1803,7 +1803,7 @@ export default function HomePage() {
                   ) : (
                     <div className="px-3 pt-2 text-[11px] text-gray-500 leading-tight">
                       <div className="mb-2 h-px bg-gray-200" />
-                      © 2026 NathCorp Inc · Version 2.1.0
+                      © 2026 NathCorp Inc · Version 2.2.0
                     </div>
                   )}
                 </div>

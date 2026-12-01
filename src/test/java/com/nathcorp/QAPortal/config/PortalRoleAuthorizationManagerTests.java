@@ -44,11 +44,20 @@ class PortalRoleAuthorizationManagerTests {
 
     @Test void dataReadsAndUnknownRoutes() {
         assertTrue(allowed("DEFAULTUSER", "GET", "/api/bugs"));
-        assertFalse(allowed("DEFAULTUSER", "POST", "/api/ad-sync/sync-group-users"));
         assertFalse(allowed("ADMIN", "GET", "/api/unknown-sensitive-route"));
         assertFalse(allowed("ADMIN", "POST", "/api/chat/upload"));
         assertFalse(allowed("ADMIN", "GET", "/api/chat/debug/status"));
         assertFalse(allowed("ADMIN", "GET", "/api/debug/vectorstore/smoke"));
+    }
+
+    @Test void groupUserSyncIsPostAndAdminOnly() {
+        String path = "/api/ad-sync/sync-group-users";
+        assertTrue(allowed("ADMIN", "POST", path));
+        assertFalse(allowed("ADMIN", "GET", path));
+        for (String role : java.util.List.of(
+                "QAMANAGER", "QAENGINEER", "DEVMANAGER", "DEVENGINEER", "DEFAULTUSER")) {
+            assertFalse(allowed(role, "POST", path));
+        }
     }
 
     @Test void contentAndMessagingFollowVisibleControls() {

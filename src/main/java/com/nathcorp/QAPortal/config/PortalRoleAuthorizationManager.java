@@ -57,7 +57,7 @@ public class PortalRoleAuthorizationManager implements AuthorizationManager<Requ
         else if (path.equals("/api/users/devmanagers")) allowed = admin || devEngineer;
         else if (path.startsWith("/api/users/")) allowed = method.equals("GET") &&
                 (admin || path.substring("/api/users/".length()).equalsIgnoreCase(email));
-        else if (path.equals("/api/ad-sync/sync-group-users")) allowed = admin;
+        else if (path.equals("/api/ad-sync/sync-group-users")) allowed = admin && method.equals("POST");
         else if (path.startsWith("/api/ad-sync/")) allowed = admin;
         else if (path.startsWith("/api/builds/notifications/")) allowed = false;
         else if (path.equals("/api/builds/logs")) allowed = admin;

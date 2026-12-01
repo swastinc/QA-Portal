@@ -1,5 +1,6 @@
 package com.nathcorp.QAPortal.config;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.*;
 import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.EncodingType;
@@ -72,6 +73,7 @@ public class LimitedResponsesChatModel implements ChatModel {
                                 "description", tool.description(), "parameters", mapper.readTree(tool.inputSchema()), "strict", false));
                     }
                 }
+                input = trimOldHistoryToFit(input, definitions);
                 // Count the complete serialized input and schemas, with a conservative framing reserve.
                 validateInput(mapper.writeValueAsString(Map.of("input", input, "tools", definitions)));
                 var body = Map.of("model", deployment, "input", input, "tools", definitions,
@@ -102,9 +104,38 @@ public class LimitedResponsesChatModel implements ChatModel {
     }
 
     public static void validateInput(String serializedInput) {
-        if (serializedInput.length() > 60000 || ENCODING.countTokens(serializedInput) + 256 > 3000)
+        if (exceedsInputLimit(serializedInput))
             throw new AiPolicyException(HttpStatus.BAD_REQUEST,
                     "The AI input exceeds 3,000 tokens including instructions, history and tool data. Shorten your request, start a new chat or select less data.");
+    }
+
+    /**
+     * Keep the hard 3,000-token limit, but do not make users start a new chat merely
+     * because older turns fill it. System instructions and the current user/tool turn
+     * are retained; only conversation entries before the latest user message are removed.
+     */
+    private List<Object> trimOldHistoryToFit(List<Object> input, List<Object> definitions) throws JsonProcessingException {
+        String complete = mapper.writeValueAsString(Map.of("input", input, "tools", definitions));
+        if (!exceedsInputLimit(complete)) return input;
+
+        int latestUser = -1;
+        for (int i = 0; i < input.size(); i++) {
+            if (input.get(i) instanceof Map<?, ?> item && "user".equals(item.get("role"))) latestUser = i;
+        }
+        if (latestUser <= 0) return input;
+
+        List<Object> trimmed = new ArrayList<>();
+        for (int i = 0; i < input.size(); i++) {
+            Object item = input.get(i);
+            boolean systemInstruction = item instanceof Map<?, ?> map
+                    && ("system".equals(map.get("role")) || "developer".equals(map.get("role")));
+            if (i >= latestUser || systemInstruction) trimmed.add(item);
+        }
+        return trimmed;
+    }
+
+    private static boolean exceedsInputLimit(String serializedInput) {
+        return serializedInput.length() > 60000 || ENCODING.countTokens(serializedInput) + 256 > 3000;
     }
 
     private List<Object> input(Prompt prompt) {

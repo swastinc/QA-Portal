@@ -28,6 +28,37 @@ class LimitedResponsesChatModelTests {
         assertDoesNotThrow(() -> LimitedResponsesChatModel.validateInput("Summarize the build."));
     }
 
+    @Test void trimsOldHistoryInsteadOfRejectingCurrentChatTurn() throws Exception {
+        var http = mock(java.net.http.HttpClient.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(model, "http", http);
+        var response = mock(java.net.http.HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"status\":\"completed\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}");
+        var captured = org.mockito.ArgumentCaptor.forClass(java.net.http.HttpRequest.class);
+        when(http.send(captured.capture(), org.mockito.ArgumentMatchers.any(java.net.http.HttpResponse.BodyHandler.class)))
+                .thenReturn(response);
+
+        var messages = List.<org.springframework.ai.chat.messages.Message>of(
+                new org.springframework.ai.chat.messages.SystemMessage("Follow the security instructions."),
+                new org.springframework.ai.chat.messages.UserMessage("OLD_HISTORY_MARKER " + "old ".repeat(4000)),
+                new org.springframework.ai.chat.messages.AssistantMessage("An older answer."),
+                new org.springframework.ai.chat.messages.UserMessage("CURRENT_QUESTION_MARKER List my assigned builds."));
+        assertEquals("OK", model.call(new org.springframework.ai.chat.prompt.Prompt(messages)).getResult().getOutput().getText());
+
+        var subscriber = java.net.http.HttpResponse.BodySubscribers.ofString(java.nio.charset.StandardCharsets.UTF_8);
+        captured.getValue().bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+            public void onSubscribe(java.util.concurrent.Flow.Subscription s) { subscriber.onSubscribe(s); }
+            public void onNext(java.nio.ByteBuffer b) { subscriber.onNext(List.of(b)); }
+            public void onError(Throwable t) { subscriber.onError(t); }
+            public void onComplete() { subscriber.onComplete(); }
+        });
+        String requestBody = subscriber.getBody().toCompletableFuture().get();
+        assertTrue(requestBody.contains("Follow the security instructions."));
+        assertTrue(requestBody.contains("CURRENT_QUESTION_MARKER"));
+        assertFalse(requestBody.contains("OLD_HISTORY_MARKER"));
+        verify(quota).reserve();
+    }
+
     @Test void parsesTextAndToolsButRejectsTruncatedJson() throws Exception {
         var result = model.parse(mapper.readTree("""
                 {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Hello"}]}]}
@@ -109,7 +140,7 @@ class LimitedResponsesChatModelTests {
         when(obo.requireBackendOrAdoAuthorizationHeader("Bearer test")).thenReturn("Bearer test");
         var data = new com.nathcorp.QAPortal.dto.BugDetailsResponse();
         data.setValue(List.of());
-        when(bugs.getBugDetails("Bearer test", "NC-QA", "NCAssure Test", "1.0.0", null)).thenReturn(data);
+        when(bugs.getChatBugDetails("Bearer test", "NC-QA", "NCAssure Test", "1.0.0", null)).thenReturn(data);
         var mcp = new McpTools(bugs,null,null,null,null,null,obo,auth,null);
         var http = mock(java.net.http.HttpClient.class);
         org.springframework.test.util.ReflectionTestUtils.setField(model, "http", http);
@@ -128,7 +159,7 @@ class LimitedResponsesChatModelTests {
         var service = new ChatAgentService(ChatClient.create(model), mcp, auth, "gpt-6-luna");
         String answer = service.ask(null, "list all the bugs in NCAssure Test 1.0.0", "QAENGINEER", "Bearer test");
         assertTrue(answer.contains("Count: 0"));
-        verify(bugs).getBugDetails("Bearer test", "NC-QA", "NCAssure Test", "1.0.0", null);
+        verify(bugs).getChatBugDetails("Bearer test", "NC-QA", "NCAssure Test", "1.0.0", null);
         verify(quota, times(2)).reserve();
     }
 }

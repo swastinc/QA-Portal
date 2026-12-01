@@ -4,6 +4,7 @@ import com.nathcorp.QAPortal.dto.BugDetailsResponse;
 import com.nathcorp.QAPortal.dto.BugFeatureSummaryResponse;
 import com.nathcorp.QAPortal.dto.BugItem;
 import com.nathcorp.QAPortal.dto.ChangedBy;
+import com.nathcorp.QAPortal.dto.ProjectsResponse;
 import com.nathcorp.QAPortal.dto.Tag;
 import com.nathcorp.QAPortal.dto.UserInfo;
 import com.nathcorp.QAPortal.util.AuthorizationUtils;
@@ -52,6 +53,65 @@ public class FetchBugDetailsService {
                 tagName,
                 buildName
         );
+    }
+
+    public BugDetailsResponse getChatBugDetails(String authorization, String organization, String project,
+                                                String version, String buildName) {
+        validateInputs(organization, project);
+        String token = getAdoTokenUsingObo(authorization);
+        String projectId = resolveChatProjectId(token, organization, project.strip());
+        return getBugDetailsUsingAdoToken(token, organization, projectId, version, buildName);
+    }
+
+    private String resolveChatProjectId(String token, String organization, String requested) {
+        String normalized = normalizeProjectName(requested);
+        Set<String> matches = new HashSet<>();
+        Set<String> seenTokens = new HashSet<>();
+        String continuation = null;
+        HttpEntity<Void> request = new HttpEntity<>(buildAdoJsonHeaders(token));
+        do {
+            var url = UriComponentsBuilder.fromUriString("https://dev.azure.com/{org}/_apis/projects")
+                    .queryParam("api-version", "7.1");
+            if (continuation != null) url.queryParam("continuationToken", continuation);
+            URI uri = url.encode().buildAndExpand(organization).toUri();
+            ResponseEntity<ProjectsResponse> response;
+            try {
+                response = restTemplate.exchange(uri, HttpMethod.GET, request, ProjectsResponse.class);
+            } catch (HttpStatusCodeException ex) {
+                throw mapAdoHttpException(ex, "Azure DevOps project lookup failed");
+            } catch (ResourceAccessException ex) {
+                handleResourceAccessException(ex, "Azure DevOps project lookup timed out.");
+                throw ex;
+            }
+
+            ProjectsResponse page = response.getBody();
+            if (page == null || page.getValue() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid Azure DevOps project list");
+            }
+            for (var candidate : page.getValue()) {
+                if (candidate == null || candidate.getName() == null || candidate.getId() == null) continue;
+                if (requested.equalsIgnoreCase(candidate.getName()) || requested.equalsIgnoreCase(candidate.getId())) {
+                    return candidate.getId();
+                }
+                if (!normalized.isEmpty() && normalized.equals(normalizeProjectName(candidate.getName()))) {
+                    matches.add(candidate.getId());
+                }
+            }
+            continuation = response.getHeaders().getFirst("x-ms-continuationtoken");
+            if (continuation != null && !seenTokens.add(continuation)) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid Azure DevOps project pagination");
+            }
+        } while (continuation != null && !continuation.isBlank());
+
+        if (matches.size() == 1) return matches.iterator().next();
+        if (matches.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project was not found among your accessible Azure DevOps projects");
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Multiple accessible projects match. Use the exact project name.");
+    }
+
+    private static String normalizeProjectName(String name) {
+        return name.toLowerCase(Locale.ROOT).replaceAll("[\\s_-]+", "");
     }
 
     public BugFeatureSummaryResponse getAiTrends(
@@ -345,7 +405,7 @@ public class FetchBugDetailsService {
                 .toUri();
 
         Map<String, String> body = new LinkedHashMap<>();
-        body.put("query", buildBugWiql(project, tagName, buildName));
+        body.put("query", buildBugWiql(tagName, buildName));
 
         HttpHeaders headers = buildAdoJsonHeaders(adoToken);
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -493,16 +553,13 @@ public class FetchBugDetailsService {
     }
 
     private static String buildBugWiql(
-            String project,
             String tagName,
             String buildName
     ) {
         StringBuilder wiql = new StringBuilder();
 
         wiql.append("SELECT [System.Id] FROM WorkItems ")
-                .append("WHERE [System.TeamProject] = '")
-                .append(escapeWiqlLiteral(project))
-                .append("' AND [System.WorkItemType] = 'Bug'");
+                .append("WHERE [System.TeamProject] = @project AND [System.WorkItemType] = 'Bug'");
 
         appendWiqlTagCondition(wiql, tagName);
         appendWiqlTagCondition(wiql, buildName);

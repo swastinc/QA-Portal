@@ -151,12 +151,12 @@ public class McpTools {
     }
 
     @Tool(description = """
-          Fetch Bug work items from Azure DevOps Analytics for the NC-QA organization,
+          Fetch Bug work items from Azure DevOps for the NC-QA organization,
           for a given project, version, and build name.
 
           Important mapping:
-          - version maps to Azure DevOps Analytics Tags/TagName.
-          - buildName also maps to Azure DevOps Analytics Tags/TagName.
+          - version maps to a work item tag.
+          - buildName also maps to a work item tag.
           - When both version and buildName are provided, both tags must match.
 
           Parameters:
@@ -174,7 +174,7 @@ public class McpTools {
     ) {
         String authorizationHeader = getAuthorizationHeader();
 
-        return bugService.getBugDetails(
+        return bugService.getChatBugDetails(
                 authorizationHeader,
                 ORG,
                 project,
@@ -220,8 +220,8 @@ public class McpTools {
           for a given project, version, and build name.
 
           Important mapping:
-          - version maps to Azure DevOps Analytics Tags/TagName.
-          - buildName also maps to Azure DevOps Analytics Tags/TagName.
+          - version maps to a work item tag.
+          - buildName also maps to a work item tag.
           - When both version and buildName are provided, both tags must match.
 
           Parameters:
@@ -255,8 +255,8 @@ public class McpTools {
           for a given project, version, and build name.
 
           Important mapping:
-          - version maps to Azure DevOps Analytics Tags/TagName.
-          - buildName also maps to Azure DevOps Analytics Tags/TagName.
+          - version maps to a work item tag.
+          - buildName also maps to a work item tag.
           - When both version and buildName are provided, both tags must match.
 
           Parameters:
