@@ -44,6 +44,8 @@ docker run --rm --name ncassure -p 8080:8080 `
 For HTTP-only local container testing, set `APP_PUBLIC_BASE_URL=http://localhost:8080`
 and `SESSION_COOKIE_SECURE=false` explicitly, then open http://localhost:8080. Register
 `http://localhost:8080/login/oauth2/code/entra` as a **Web** redirect URI in Entra.
+For a separate local frontend, also set `CORS_ALLOWED_ORIGINS` to its exact origin
+(for example `http://localhost:5173`). Localhost is not allowed by default.
 Production must use HTTPS and Secure cookies (the default). Backend configuration can also be supplied using `--env-file`
 with Spring-compatible environment variable names. Local `.env` files and
 backend dev/local/staging property files are excluded from the image.

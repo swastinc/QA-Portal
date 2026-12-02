@@ -27,9 +27,7 @@ class CorsConfigTests {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "https://ncqaportal.azurewebsites.net",
-            "http://localhost:5173", "http://127.0.0.1:5173",
-            "http://localhost:4173", "http://127.0.0.1:4173"
+            "https://ncqaportal.azurewebsites.net"
     })
     void allowsFrontendPreflightWithAuthHeaders(String origin) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/projects");
@@ -58,6 +56,24 @@ class CorsConfigTests {
 
         new CorsConfig().corsFilter(defaultOrigins()).getFilter().doFilter(
                 request, response, (req, res) -> fail("Unlisted origin must be blocked"));
+
+        assertEquals(403, response.getStatus());
+        assertNull(response.getHeader("Access-Control-Allow-Origin"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "http://localhost:5173", "http://127.0.0.1:5173",
+            "http://localhost:4173", "http://127.0.0.1:4173"
+    })
+    void rejectsLocalDevelopmentOriginsByDefault(String origin) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/projects");
+        request.addHeader("Origin", origin);
+        request.addHeader("Access-Control-Request-Method", "GET");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new CorsConfig().corsFilter(defaultOrigins()).getFilter().doFilter(
+                request, response, (req, res) -> fail("Local origin must be explicitly configured"));
 
         assertEquals(403, response.getStatus());
         assertNull(response.getHeader("Access-Control-Allow-Origin"));
