@@ -23,6 +23,7 @@ import java.util.*;
 @Primary
 @Profile("!test")
 public class LimitedResponsesChatModel implements ChatModel {
+    private static final int MAX_TOOL_ROUNDS = 20;
     private final AiQuotaService quota;
     private final ObjectMapper mapper;
     private final ToolCallingManager tools = ToolCallingManager.builder().build();
@@ -63,7 +64,7 @@ public class LimitedResponsesChatModel implements ChatModel {
     @Override public ChatResponse call(Prompt original) {
         int outputLimit = outputLimit(original);
         Prompt prompt = original;
-        for (int round = 0; round < AiQuotaService.DAILY_LIMIT; round++) {
+        for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
             try {
                 List<Object> input = input(prompt);
                 List<Object> definitions = new ArrayList<>();

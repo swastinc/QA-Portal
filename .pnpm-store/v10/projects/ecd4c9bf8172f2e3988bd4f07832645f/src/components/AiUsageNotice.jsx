@@ -26,7 +26,7 @@ export default function AiUsageNotice() {
     };
   }, []);
   return <div className="px-3 py-2 text-xs bg-indigo-50 text-indigo-900" role="status">
-    {usage?.limit ?? 20} AI calls/day • {usage ? `${usage.remaining} remaining` : "Usage unavailable"}
+    {usage?.limit ?? 10} AI calls/day • {usage ? `${usage.remaining} remaining` : "Usage unavailable"}
     {" • "}Resets midnight IST
     {usage?.remaining === 0 && <strong> Daily limit reached. Please try again tomorrow.</strong>}
   </div>;

@@ -40,26 +40,30 @@ class AiQuotaServiceTests {
         assertThrows(AiPolicyException.class, AiQuotaService::userKey);
     }
 
-    @Test void exhaustedUserDoesNotBlockAnotherUser() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {10, 20})
+    void exhaustedUserDoesNotBlockAnotherUser(int previousUsage) {
         login("alice");
         String alice = AiQuotaService.userKey();
         var container = mock(CosmosContainer.class);
         when(container.readItem(anyString(), any(PartitionKey.class), eq(Map.class))).thenAnswer(inv -> {
             String id = inv.getArgument(0);
             var response = mock(CosmosItemResponse.class);
-            when(response.getItem()).thenReturn(Map.of("id", id, "used", id.startsWith(alice + "-") ? 20 : 0));
+            when(response.getItem()).thenReturn(Map.of("id", id, "used", id.startsWith(alice + "-") ? previousUsage : 0));
             when(response.getETag()).thenReturn("etag");
             return response;
         });
         var service = new AiQuotaService(container);
-        assertThrows(AiPolicyException.class, service::reserve);
+        var exhausted = assertThrows(AiPolicyException.class, service::reserve);
+        assertEquals(429, exhausted.getStatusCode().value());
+        assertTrue(exhausted.getReason().contains("10 calls"));
         login("bob");
-        assertEquals(20, service.usage().get("remaining"));
+        assertEquals(10, service.usage().get("remaining"));
         assertDoesNotThrow(service::reserve);
         verify(container).replaceItem(anyMap(), anyString(), any(PartitionKey.class), any(CosmosItemRequestOptions.class));
     }
 
-    @Test void concurrentReservationsNeverExceedTwentyAndSurviveServiceRecreation() throws Exception {
+    @Test void concurrentReservationsNeverExceedTenAndSurviveServiceRecreation() throws Exception {
         CosmosContainer container = mock(CosmosContainer.class);
         AtomicInteger used = new AtomicInteger();
         when(container.readItem(anyString(), any(PartitionKey.class), eq(Map.class))).thenAnswer(inv -> {
@@ -87,8 +91,8 @@ class AiQuotaServiceTests {
             });
             long accepted = 0;
             for (var future : pool.invokeAll(jobs)) if (future.get()) accepted++;
-            assertEquals(20, accepted);
-            assertEquals(20, used.get());
+            assertEquals(10, accepted);
+            assertEquals(10, used.get());
             login("alice");
             assertEquals(0, new AiQuotaService(container).usage().get("remaining"));
         } finally { pool.shutdownNow(); }

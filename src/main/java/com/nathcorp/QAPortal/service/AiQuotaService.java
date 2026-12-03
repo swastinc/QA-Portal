@@ -16,7 +16,7 @@ import java.util.*;
 @Service
 @Profile("!test")
 public class AiQuotaService implements AutoCloseable {
-    public static final int DAILY_LIMIT = 20;
+    public static final int DAILY_LIMIT = 10;
     public static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
     private final CosmosClient client;
     private final String database;
@@ -104,7 +104,7 @@ public class AiQuotaService implements AutoCloseable {
                     int used = ((Number) current.getItem().get("used")).intValue();
                     if (!reserve) return status(used, day);
                     if (used >= DAILY_LIMIT) throw new AiPolicyException(HttpStatus.TOO_MANY_REQUESTS,
-                            "Daily AI limit reached (20 calls). Please try again after midnight IST.");
+                            "Daily AI limit reached (" + DAILY_LIMIT + " calls). Please try again after midnight IST.");
                     var next = new HashMap<String, Object>(current.getItem());
                     next.put("used", used + 1);
                     store.replaceItem(next, id, new PartitionKey(id),
